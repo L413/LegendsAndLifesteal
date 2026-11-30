@@ -39,8 +39,8 @@ All legendary gear has durability and cannot receive extra enchantments. The
 Astral Excavator has Efficiency V and nine times Netherite pickaxe durability;
 Mjolnir has Wind Burst II. Other legendary items have 10% more durability than
 their base material (items without native durability use the Netherite sword
-baseline). Hearts repair legendary gear in an anvil by 33% of maximum
-durability.
+baseline). By default a Heart of Life fully repairs legendary gear in an anvil.
+The old 33% default is upgraded; other configured repair fractions are preserved.
 
 ## Commands
 
@@ -81,11 +81,26 @@ physical Heart of Life for the killer. Legendary holders already glow normally,
 independently of the Blood Moon glow option. The Overworld gamerules are restored
 and its storm is cleared when the event ends or the plugin is disabled. When
 stash locking is enabled, `/stash` is blocked but `/unstash` remains available.
+During Blood Moon, online holders keep their glow but not their beacon beams;
+dropped items retain their beacon and glow. `bedrock-holder-particles` adds a
+particle marker for Bedrock viewers only, because Bedrock cannot render Java's
+glowing outline. Detection requires Geyser-Spigot or Floodgate on the Paper
+server. For a proxy, install Floodgate on the backend, enable
+`send-floodgate-data` on the proxy, and share its key with the backend.
+
+Natural hostile mob spawns in the Blood Moon Overworld are tripled by default
+(`hostile-spawn-multiplier`). Each spawned mob has a 2% `crazy-mob-chance` to
+gain double base health, Speed II, and Strength II; these buffs last until the
+mob dies or despawns.
 
 Supply Drops use the configured world, center, radius, unlock delay, and list of
 single-entry material-to-amount loot mappings. `physical-hearts` creates individual Heart of
 Life items. The drop is removed when emptied or ten minutes after unlocking;
 any remaining contents are dropped on the ground on expiry or when stopped.
+The chest cannot be broken and remains marked by a glowing transparent outline,
+a beacon-like particle beam, and its coordinates on the boss bar until removal.
+Geyser cannot render the Java glow effect on Bedrock clients.
+Opening the unlocked chest pushes other nearby players away without dealing damage.
 Active events do not persist across plugin restarts.
 
 ## Crafting recipes
@@ -220,20 +235,27 @@ hearts (twice vanilla health) and a 40-heart maximum (four times vanilla).
 ## Item abilities
 
 Ability cooldowns are stored on the individual item, not the player, so they
-continue counting down through transfers and logout/login. Creative mode still
-bypasses ability cooldowns.
+continue counting down through transfers and logout/login. Creative mode
+bypasses ability cooldowns except for the Shuriken ride.
 
 | Item | Abilities |
 |---|---|
-| **Astral Sovereign** | While held: Speed I, Jump Boost I, and Night Vision. On hit: Regeneration; 15% chance of an astral burst for 2 bonus damage. Sneak + right-click: Absorption for 6 seconds and Regeneration I for 5 seconds (30-second cooldown). Projects a sky beacon that reveals the holder's location. |
+| **Astral Sovereign** | While held: Speed I, Jump Boost I, Night Vision, and double XP dropped by mobs killed by the holder (anyone may collect the orbs). On hit: Regeneration; 15% chance of an astral burst for 2 bonus damage. Sneak + right-click: Absorption for 6 seconds and Regeneration I for 5 seconds (30-second cooldown). Projects a sky beacon that reveals the holder's location, except during Blood Moon. |
 | **Mjolnir** | Wind Burst II. On hit: real lightning plus four visual lightning strikes (15-second cooldown). Sneak + right-click air while looking upward: launch upward with repeated spiraling lightning (90-second cooldown); blocked for 5 seconds after taking PvP damage. |
-| **Storm Shuriken** | Right-click: three-shuriken burst (2.5-second cooldown). Sneak + right-click the top of a block: radial burst and knockback (8-second cooldown). |
+| **Storm Shuriken** | Right-click: three-shuriken burst (2.5-second cooldown). Sneak + right-click upward in air: ride a larger Shuriken for 2 seconds (20-second cooldown), with small knockback bursts on takeoff and landing and protection from the following fall. Sneak + right-click the top of a block: radial burst and knockback (8-second cooldown). |
 | **Astral Crown** | While worn: Night Vision, 50% shorter Poison, Wither, Slowness, Weakness and Darkness, and 15% extra melee/projectile damage to glowing targets or targets below half health. |
 | **Astral Chestplate** | While worn: Resistance I, +2 maximum hearts, and 50% knockback resistance. |
 | **Astral Excavator** | Efficiency V; mines a 3×3 plane based on the block face hit. Sneak + right-click: Haste 100 for 10 seconds (60-second cooldown). Durability is 9× a Netherite pickaxe. |
 | **Astral Greaves** | While worn: Speed II, one-block steps (with the normal 0.6 base step height), and 10% faster attacks. |
 | **Astral Striders** | While worn: Dolphin's Grace and fall-damage immunity. While sneaking and falling: Slow Falling II, ending when sneak is released or the player lands. |
-| **Full Astral armor set** | Regeneration and Fire Resistance. |
+
+Item-granted potion effects end when their source is no longer held or equipped;
+active movement abilities continue normally. There is no full-set armor bonus.
+
+The Shuriken ride's duration, speed, and cooldown are configurable under
+`abilities.storm_shuriken.ride`. Its cooldown also applies in Creative mode.
+Existing configurations using the old defaults are upgraded to 2 seconds,
+speed 1.0, and a 20-second cooldown; custom values are preserved.
 
 Armor bonuses and effects are configured under `item-stats.items` and `effects`.
 Health bonuses are in health points (2 points per heart), and the step-height
@@ -248,8 +270,8 @@ leggings jump-boost and boots speed settings are no longer used.
 `config.yml` controls the recipes (enable switch, 3×3 rows, and ingredient
 materials), weapon attack stats, durability multipliers, Heart of Life anvil
 repair fraction, and fixed enchantments. The `effects` section configures
-potion types, amplifiers, and durations for held items, armor pieces, and the
-full Astral set. The `abilities` section configures ability cooldowns,
+potion types, amplifiers, and durations for held items and armor pieces.
+The `abilities` section configures ability cooldowns,
 duration, effects, damage, proc chance, projectile count, radius, knockback,
 Mjolnir's launch force and visual strikes, its PvP combat-tag window, and the
 Excavator's area mining and Haste ability. Potion amplifiers are Bukkit's

@@ -3,6 +3,7 @@ version: ${version}
 main: com.l413.legendary.LegendaryPlugin
 api-version: '26.3'
 authors: [l413]
+softdepend: [Geyser-Spigot, floodgate]
 permissions:
   legendary.admin:
     description: Start and stop Legendary server events.

@@ -36,6 +36,7 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("Only ONE exists on the server.", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                         Component.text("Held: Speed I, Jump Boost I, Night Vision.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("Held: double XP dropped by mobs you kill.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("On hit: Regeneration for 2 seconds.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("15% chance to deal 2 bonus damage with an astral burst.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("Sneak + right-click: Astral Ward grants Absorption for 6 seconds and Regeneration I for 5 seconds (30s cooldown).", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
@@ -92,6 +93,8 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("One of One.", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                         Component.text("Right-click: throw a 3-shuriken burst (2.5-second cooldown).", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("Sneak + right-click upward: ride the Shuriken for 2 seconds (20s cooldown).", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("Wind bursts on takeoff and landing; no fall damage from the ride.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Sneak + right-click the top of a block: throw 12 shurikens radially and knock back nearby creatures (8s cooldown).", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("Each shuriken hit deals 6 damage.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("Durability: 10% above a Netherite sword.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
@@ -119,8 +122,7 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("While worn: Night Vision and shorter harmful effects.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Bonus damage against glowing or weakened targets.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                        Component.text("Bonus damage against glowing or weakened targets.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(
@@ -146,8 +148,7 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("While worn: Resistance I.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Bonus maximum health and knockback resistance.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                        Component.text("Bonus maximum health and knockback resistance.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(
@@ -198,8 +199,7 @@ public class LegendaryRegistry {
                 0.0,
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("While worn: Speed II, higher steps and faster attacks.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                        Component.text("While worn: Speed II, higher steps and faster attacks.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(
@@ -224,8 +224,7 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("While worn: Dolphin's Grace and fall-damage immunity.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Sneak while falling to gain Slow Falling II; it ends when you release sneak or land.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                        Component.text("Sneak while falling to gain Slow Falling II; it ends when you release sneak or land.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(

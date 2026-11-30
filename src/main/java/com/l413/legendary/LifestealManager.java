@@ -86,18 +86,33 @@ public final class LifestealManager implements Listener {
         ItemStack heart = new ItemStack(Material.HEART_OF_THE_SEA);
         ItemMeta meta = heart.getItemMeta();
         meta.displayName(Component.text("Heart of Life", NamedTextColor.RED));
-        meta.lore(java.util.List.of(
-                Component.text("Right-click to gain one permanent heart.", NamedTextColor.GRAY),
-                Component.text("Place in an anvil with damaged legendary gear to restore "
-                        + Math.round(plugin.getConfig().getDouble("item-stats.heart-repair-fraction", 0.33) * 100.0)
-                        + "% durability.", NamedTextColor.GOLD),
-                Component.text("Crafted with two Nether Stars, four Echo Shards, two Diamond Blocks, and a Heart of the Sea.", NamedTextColor.DARK_GRAY)
-        ));
+        meta.lore(heartLore());
         meta.getPersistentDataContainer().set(heartKey, PersistentDataType.BYTE, (byte) 1);
         heart.setItemMeta(meta);
         heart.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
         heart.setData(DataComponentTypes.ITEM_MODEL, NamespacedKey.fromString("legendary:life_heart"));
         return heart;
+    }
+
+    private java.util.List<Component> heartLore() {
+        double fraction = plugin.getHeartRepairFraction();
+        String repair = fraction == 1.0 ? "fully repair legendary gear"
+                : "restore up to " + Math.round(fraction * 100.0) + "% durability to legendary gear";
+        return java.util.List.of(
+                Component.text("Right-click to gain one permanent heart.", NamedTextColor.GRAY),
+                Component.text("Use in an anvil to " + repair + ".", NamedTextColor.GOLD),
+                Component.text("Crafted with two Nether Stars, four Echo Shards, two Diamond Blocks, and a Heart of the Sea.", NamedTextColor.DARK_GRAY)
+        );
+    }
+
+    boolean refreshHeartLore(ItemStack item) {
+        if (!isHeart(item)) return false;
+        ItemMeta meta = item.getItemMeta();
+        var lore = heartLore();
+        if (lore.equals(meta.lore())) return false;
+        meta.lore(lore);
+        item.setItemMeta(meta);
+        return true;
     }
 
     public boolean isHeart(ItemStack item) {
@@ -307,8 +322,8 @@ public final class LifestealManager implements Listener {
                 event.getView().setRepairCost(0);
                 return;
             }
-            double repairFraction = plugin.getConfig().getDouble("item-stats.heart-repair-fraction", 0.33);
-            int repairAmount = (int) Math.ceil(maxDamage * Math.max(0.0, Math.min(1.0, repairFraction)));
+            double repairFraction = plugin.getHeartRepairFraction();
+            int repairAmount = (int) Math.ceil(maxDamage * repairFraction);
             repaired.setData(DataComponentTypes.DAMAGE, Math.max(0, currentDamage - repairAmount));
             event.setResult(repaired);
             event.getView().setRepairCost(1);
@@ -377,6 +392,7 @@ public final class LifestealManager implements Listener {
     public void onLegendaryPickup(org.bukkit.event.entity.EntityPickupItemEvent event) {
         ItemStack pickedUp = event.getItem().getItemStack();
         sanitizeLegendaryItems(new ItemStack[]{pickedUp});
+        refreshHeartLore(pickedUp);
         event.getItem().setItemStack(pickedUp);
     }
 
@@ -689,7 +705,9 @@ public final class LifestealManager implements Listener {
     private void sanitizeInventory(Inventory inventory) {
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             ItemStack item = inventory.getItem(slot);
-            if (sanitizeLegendaryItem(item)) {
+            boolean changed = sanitizeLegendaryItem(item);
+            changed = refreshHeartLore(item) || changed;
+            if (changed) {
                 inventory.setItem(slot, item);
             }
         }

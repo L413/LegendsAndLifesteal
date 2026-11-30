@@ -17,8 +17,13 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Chest;
 import org.bukkit.block.data.Waterlogged;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Enemy;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -30,6 +35,8 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
@@ -40,6 +47,12 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
+import org.geysermc.floodgate.api.FloodgateApi;
+import org.geysermc.geyser.api.GeyserApi;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +64,7 @@ import java.util.concurrent.ThreadLocalRandom;
 final class ServerEvents implements Listener {
     private static final BlockFace[] HORIZONTAL = {BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
     private static final Particle.DustOptions RED_DUST = new Particle.DustOptions(Color.fromRGB(190, 15, 25), 2.5f);
+    private static final Color DROP_COLOR = Color.fromRGB(255, 200, 40);
     private final LegendaryPlugin plugin;
     private final LifestealManager lifesteal;
     private final NamespacedKey dropKey;
@@ -63,6 +77,7 @@ final class ServerEvents implements Listener {
     private long moonDuration;
     private Location dropLocation;
     private BossBar dropBar;
+    private BlockDisplay dropOutline;
     private BukkitTask dropTask;
     private List<ItemStack> dropLoot;
     private String dropId;
@@ -160,6 +175,9 @@ final class ServerEvents implements Listener {
             if (plugin.getConfig().getBoolean("events.blood-moon.glow-legendary-holders", true)
                     && !plugin.getLegendaryIdsInInventory(player).isEmpty()) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 40, 0, false, false));
+                if (plugin.getConfig().getBoolean("events.blood-moon.bedrock-holder-particles", true)) {
+                    showBedrockHolderParticles(player);
+                }
             }
             if (player.getWorld().equals(moonWorld) && plugin.getConfig().getBoolean("events.blood-moon.red-sky-particles", true)) {
                 for (int i = 0; i < 18; i++) {
@@ -170,6 +188,26 @@ final class ServerEvents implements Listener {
                     player.spawnParticle(Particle.DUST, sky, 1, 0, 0, 0, 0, RED_DUST);
                 }
             }
+        }
+    }
+
+    private void showBedrockHolderParticles(Player holder) {
+        boolean floodgate = Bukkit.getPluginManager().isPluginEnabled("floodgate");
+        boolean geyser = Bukkit.getPluginManager().isPluginEnabled("Geyser-Spigot");
+        if (!floodgate && !geyser) {
+            plugin.warnConfigOnce("events.blood-moon.bedrock-holder-particles",
+                    "Bedrock viewer detection requires Geyser-Spigot or Floodgate on this server.");
+            return;
+        }
+        Location marker = holder.getLocation().add(0.0, 0.9, 0.0);
+        for (Player viewer : holder.getWorld().getPlayers()) {
+            if (viewer.getLocation().distanceSquared(marker) > 64 * 64) continue;
+            boolean bedrock = floodgate && FloodgateApi.getInstance().isFloodgatePlayer(viewer.getUniqueId());
+            if (!bedrock && geyser) {
+                GeyserApi api = GeyserApi.api();
+                bedrock = api != null && api.isBedrockPlayer(viewer.getUniqueId());
+            }
+            if (bedrock) viewer.spawnParticle(Particle.FLAME, marker, 8, 0.35, 0.65, 0.35, 0.0);
         }
     }
 
@@ -189,6 +227,61 @@ final class ServerEvents implements Listener {
         moonBar = null;
         moonTask = null;
         if (announce) announce("The Blood Moon has ended.", "The tracker is restored.");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onNaturalMonsterSpawn(CreatureSpawnEvent event) {
+        LivingEntity original = event.getEntity();
+        if (!isBloodMoonActive() || !original.getWorld().equals(moonWorld)
+                || event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.NATURAL
+                || !(original instanceof Enemy)) return;
+        Location origin = event.getLocation().clone();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!isBloodMoonActive() || !origin.getWorld().equals(moonWorld) || !original.isValid()) return;
+            int multiplier = plugin.getConfig().getInt("events.blood-moon.hostile-spawn-multiplier", 3);
+            if (multiplier < 1 || multiplier > 10) {
+                plugin.warnConfigOnce("events.blood-moon.hostile-spawn-multiplier", "Expected an integer from 1 to 10; using 3.");
+                multiplier = 3;
+            }
+            double chance = plugin.getConfig().getDouble("events.blood-moon.crazy-mob-chance", 0.02);
+            if (!Double.isFinite(chance) || chance < 0 || chance > 1) {
+                plugin.warnConfigOnce("events.blood-moon.crazy-mob-chance", "Expected a number from 0 to 1; using 0.02.");
+                chance = 0.02;
+            }
+            makeCrazyWithChance(original, chance);
+            for (int i = 1; i < multiplier; i++) {
+                Location location = nearbySpawnLocation(original, origin);
+                var spawned = origin.getWorld().spawnEntity(location, original.getType(), CreatureSpawnEvent.SpawnReason.CUSTOM);
+                if (spawned instanceof LivingEntity mob && spawned.isValid()) makeCrazyWithChance(mob, chance);
+            }
+        });
+    }
+
+    private Location nearbySpawnLocation(LivingEntity original, Location origin) {
+        boolean solidGround = origin.clone().subtract(0, 0.1, 0).getBlock().getType().isSolid();
+        boolean liquid = origin.getBlock().isLiquid();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            double x = ThreadLocalRandom.current().nextDouble(-3.0, 3.0);
+            double z = ThreadLocalRandom.current().nextDouble(-3.0, 3.0);
+            Location candidate = origin.clone().add(x, 0, z);
+            if (!candidate.getWorld().isChunkLoaded(candidate.getBlockX() >> 4, candidate.getBlockZ() >> 4)
+                    || candidate.getBlock().isLiquid() != liquid
+                    || (solidGround && !candidate.clone().subtract(0, 0.1, 0).getBlock().getType().isSolid())
+                    || original.collidesAt(candidate)) continue;
+            return candidate;
+        }
+        return origin;
+    }
+
+    private void makeCrazyWithChance(LivingEntity mob, double chance) {
+        if (ThreadLocalRandom.current().nextDouble() >= chance) return;
+        AttributeInstance health = mob.getAttribute(Attribute.MAX_HEALTH);
+        if (health != null) {
+            health.setBaseValue(health.getBaseValue() * 2.0);
+            mob.setHealth(health.getValue());
+        }
+        mob.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, PotionEffect.INFINITE_DURATION, 1));
+        mob.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, PotionEffect.INFINITE_DURATION, 1));
     }
 
     private void startDrop(CommandSender sender) {
@@ -243,6 +336,7 @@ final class ServerEvents implements Listener {
         }
         dropLocation = chosen.getLocation();
         dropId = id;
+        createDropOutline();
         dropLoot = loot;
         dropLocked = true;
         dropDelay = delay * 1000L;
@@ -305,6 +399,8 @@ final class ServerEvents implements Listener {
             removeDrop(false, "The Supply Drop chest was removed.");
             return;
         }
+        if (dropOutline == null || !dropOutline.isValid()) createDropOutline();
+        plugin.spawnBeaconBeam(dropLocation.clone().add(0.5, 1.0, 0.5), DROP_COLOR);
         long now = System.currentTimeMillis();
         if (dropLocked) {
             long remaining = Math.max(0, dropUnlock - now);
@@ -313,21 +409,36 @@ final class ServerEvents implements Listener {
                 dropLoot = null;
                 dropLocked = false;
                 dropExpiry = now + 600_000L;
-                Bukkit.getOnlinePlayers().forEach(p -> p.hideBossBar(dropBar));
-                dropBar = null;
+                dropBar.name(Component.text("Supply Drop at " + coordinates() + " is unlocked", NamedTextColor.GREEN));
+                dropBar.color(BossBar.Color.GREEN);
+                dropBar.progress(1f);
                 dropLocation.getWorld().playSound(dropLocation, Sound.ENTITY_PLAYER_LEVELUP, 2f, 1f);
                 Bukkit.broadcast(Component.text("Supply Drop at " + coordinates() + " is now unlocked!", NamedTextColor.GREEN));
             } else {
                 dropBar.name(Component.text(dropTitle(remaining), NamedTextColor.GOLD));
                 dropBar.progress((float) Math.min(1.0, (double) remaining / dropDelay));
-                for (int y = 1; y <= 32; y += 2) {
-                    dropLocation.getWorld().spawnParticle(Particle.END_ROD, dropLocation.clone().add(0.5, y, 0.5), 1, 0, 0, 0, 0);
-                }
             }
         } else if (now >= dropExpiry) {
             removeDrop(true, "The Supply Drop has expired.");
-        } else if (chest.getBlockInventory().isEmpty() && chest.getBlockInventory().getViewers().isEmpty()) {
+        } else if (chest.getBlockInventory().isEmpty()) {
             removeDrop(true, "The Supply Drop has been emptied.");
+        }
+    }
+
+    private void createDropOutline() {
+        dropOutline = dropLocation.getWorld().spawn(dropLocation, BlockDisplay.class, display -> {
+            display.setPersistent(false);
+            display.setInvulnerable(true);
+            display.setGravity(false);
+            display.setBlock(Bukkit.createBlockData(Material.WHITE_STAINED_GLASS));
+            display.setTransformation(new Transformation(
+                    new Vector3f(0.025f, 0f, 0.025f), new Quaternionf(),
+                    new Vector3f(0.95f, 0.9f, 0.95f), new Quaternionf()));
+            display.setGlowColorOverride(DROP_COLOR);
+            display.setGlowing(true);
+        });
+        if (!dropOutline.isValid()) {
+            plugin.warnConfigOnce("events.supply-drop.outline", "Could not create the Supply Drop glow display.");
         }
     }
 
@@ -335,6 +446,7 @@ final class ServerEvents implements Listener {
         if (dropLocation == null) return;
         if (dropTask != null) dropTask.cancel();
         if (dropBar != null) Bukkit.getOnlinePlayers().forEach(p -> p.hideBossBar(dropBar));
+        if (dropOutline != null) dropOutline.remove();
         Chest chest = removeChest ? getDropChest() : null;
         if (chest != null) {
             for (var viewer : new ArrayList<>(chest.getBlockInventory().getViewers())) viewer.closeInventory();
@@ -346,6 +458,7 @@ final class ServerEvents implements Listener {
         }
         dropLocation = null;
         dropBar = null;
+        dropOutline = null;
         dropTask = null;
         dropLoot = null;
         dropId = null;
@@ -419,9 +532,28 @@ final class ServerEvents implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDropOpened(InventoryOpenEvent event) {
+        if (dropLocked || !isDropInventory(event.getInventory()) || !(event.getPlayer() instanceof Player opener)) return;
+        Location center = dropLocation.clone().add(0.5, 0.5, 0.5);
+        World world = center.getWorld();
+        world.spawnParticle(Particle.GUST, center, 16, 0.6, 0.3, 0.6, 0.05);
+        world.spawnParticle(Particle.CLOUD, center, 24, 0.8, 0.3, 0.8, 0.08);
+        world.playSound(center, Sound.ENTITY_WIND_CHARGE_WIND_BURST, 1f, 1f);
+        for (Player target : world.getNearbyPlayers(center, 5.0)) {
+            if (target.equals(opener) || target.getLocation().distanceSquared(center) > 25.0) continue;
+            Vector direction = target.getLocation().toVector().subtract(center.toVector()).setY(0);
+            if (direction.lengthSquared() < 1.0e-6) {
+                direction = opener.getLocation().getDirection().setY(0);
+            }
+            if (direction.lengthSquared() < 1.0e-6) direction = new Vector(1, 0, 0);
+            target.setVelocity(direction.normalize().multiply(1.25).setY(0.45));
+        }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        if (isDrop(event.getBlock()) && dropLocked) event.setCancelled(true);
+        if (isDrop(event.getBlock())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -450,31 +582,36 @@ final class ServerEvents implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onEntityExplosion(EntityExplodeEvent event) {
-        if (dropLocked) event.blockList().removeIf(this::isDrop);
+        if (dropLocation != null) event.blockList().removeIf(this::isDrop);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onBlockExplosion(BlockExplodeEvent event) {
-        if (dropLocked) event.blockList().removeIf(this::isDrop);
+        if (dropLocation != null) event.blockList().removeIf(this::isDrop);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onEntityChangeBlock(EntityChangeBlockEvent event) {
+        if (isDrop(event.getBlock())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onBurn(BlockBurnEvent event) {
-        if (dropLocked && isDrop(event.getBlock())) event.setCancelled(true);
+        if (isDrop(event.getBlock())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onFlow(BlockFromToEvent event) {
-        if (dropLocked && isDrop(event.getToBlock())) event.setCancelled(true);
+        if (isDrop(event.getToBlock())) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
-        if (dropLocked && event.getBlocks().stream().anyMatch(this::isDrop)) event.setCancelled(true);
+        if (dropLocation != null && event.getBlocks().stream().anyMatch(this::isDrop)) event.setCancelled(true);
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onPistonRetract(BlockPistonRetractEvent event) {
-        if (dropLocked && event.getBlocks().stream().anyMatch(this::isDrop)) event.setCancelled(true);
+        if (dropLocation != null && event.getBlocks().stream().anyMatch(this::isDrop)) event.setCancelled(true);
     }
 }

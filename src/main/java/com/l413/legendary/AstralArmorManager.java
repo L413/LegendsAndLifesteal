@@ -1,8 +1,8 @@
 package com.l413.legendary;
 
+import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
-import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -18,6 +18,8 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -37,55 +39,75 @@ final class AstralArmorManager implements Listener {
     );
     private final LegendaryPlugin plugin;
     private final Map<UUID, Map<PotionEffectType, Integer>> ownedEffects = new HashMap<>();
+    private final Map<UUID, Map<String, ArrayList<TimedEffect>>> timedEffects = new HashMap<>();
     private final Set<UUID> replacingEffects = new HashSet<>();
+    private long currentTick;
+
+    private record TimedEffect(PotionEffect effect, long expiresAt) {}
 
     AstralArmorManager(LegendaryPlugin plugin) {
         this.plugin = plugin;
     }
 
     void tick() {
+        currentTick++;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (player.isDead()) {
-                cleanup(player);
-                continue;
-            }
-            boolean helmet = wearing(player.getInventory().getHelmet(), "astral_helmet");
-            boolean chest = wearing(player.getInventory().getChestplate(), "astral_chestplate");
-            boolean leggings = wearing(player.getInventory().getLeggings(), "astral_leggings");
-            boolean boots = wearing(player.getInventory().getBoots(), "astral_boots");
-
-            updateAttribute(player, Attribute.MAX_HEALTH, "astral_armor_max_health",
-                    chest ? number("item-stats.items.astral_chestplate.max-health-bonus", 4.0, 0, 1024) : 0,
-                    AttributeModifier.Operation.ADD_NUMBER);
-            updateAttribute(player, Attribute.KNOCKBACK_RESISTANCE, "astral_armor_knockback",
-                    chest ? number("item-stats.items.astral_chestplate.knockback-resistance-bonus", 0.5, 0, 1) : 0,
-                    AttributeModifier.Operation.ADD_NUMBER);
-            updateAttribute(player, Attribute.STEP_HEIGHT, "astral_armor_step_height",
-                    leggings ? number("item-stats.items.astral_leggings.step-height-bonus", 0.4, 0, 10) : 0,
-                    AttributeModifier.Operation.ADD_NUMBER);
-            updateAttribute(player, Attribute.ATTACK_SPEED, "astral_armor_attack_speed",
-                    leggings ? number("item-stats.items.astral_leggings.attack-speed-bonus", 0.1, 0, 10) : 0,
-                    AttributeModifier.Operation.MULTIPLY_SCALAR_1);
-
-            Map<PotionEffectType, PotionEffect> desired = new HashMap<>();
-            if (helmet) addConfiguredEffects(desired, "effects.astral_helmet", Set.of("water-breathing"), false);
-            if (chest) addConfiguredEffects(desired, "effects.astral_chestplate", Set.of(), false);
-            if (leggings) addConfiguredEffects(desired, "effects.astral_leggings", Set.of("jump-boost"), false);
-            if (boots) {
-                addConfiguredEffects(desired, "effects.astral_boots.passive", Set.of("speed"), true);
-                if (player.isSneaking() && !player.isOnGround() && player.getVelocity().getY() < -0.08) {
-                    addConfiguredEffect(desired, "effects.astral_boots.slow-falling", false);
-                }
-            }
-            if (helmet && chest && leggings && boots) {
-                addConfiguredEffects(desired, "effects.astral_set", Set.of(), false);
-                if (player.isSprinting() && player.getTicksLived() % 20 == 0) {
-                    player.getWorld().spawnParticle(Particle.DUST, player.getLocation().add(0, 0.1, 0), 2,
-                            0.15, 0.05, 0.15, new Particle.DustOptions(plugin.getLegendaryColor("astral_helmet"), 1.0f));
-                }
-            }
-            reconcileEffects(player, desired);
+            updatePlayer(player, player.getInventory().getItemInMainHand(), player.getInventory().getItemInOffHand());
         }
+    }
+
+    private void updatePlayer(Player player, ItemStack mainHand, ItemStack offHand) {
+        if (player.isDead()) {
+            cleanup(player);
+            return;
+        }
+        boolean helmet = wearing(player.getInventory().getHelmet(), "astral_helmet");
+        boolean chest = wearing(player.getInventory().getChestplate(), "astral_chestplate");
+        boolean leggings = wearing(player.getInventory().getLeggings(), "astral_leggings");
+        boolean boots = wearing(player.getInventory().getBoots(), "astral_boots");
+
+        updateAttribute(player, Attribute.MAX_HEALTH, "astral_armor_max_health",
+                chest ? number("item-stats.items.astral_chestplate.max-health-bonus", 4.0, 0, 1024) : 0,
+                AttributeModifier.Operation.ADD_NUMBER);
+        updateAttribute(player, Attribute.KNOCKBACK_RESISTANCE, "astral_armor_knockback",
+                chest ? number("item-stats.items.astral_chestplate.knockback-resistance-bonus", 0.5, 0, 1) : 0,
+                AttributeModifier.Operation.ADD_NUMBER);
+        updateAttribute(player, Attribute.STEP_HEIGHT, "astral_armor_step_height",
+                leggings ? number("item-stats.items.astral_leggings.step-height-bonus", 0.4, 0, 10) : 0,
+                AttributeModifier.Operation.ADD_NUMBER);
+        updateAttribute(player, Attribute.ATTACK_SPEED, "astral_armor_attack_speed",
+                leggings ? number("item-stats.items.astral_leggings.attack-speed-bonus", 0.1, 0, 10) : 0,
+                AttributeModifier.Operation.MULTIPLY_SCALAR_1);
+
+        Map<PotionEffectType, PotionEffect> desired = new HashMap<>();
+        boolean sovereign = wearing(mainHand, "astral_sovereign") || wearing(offHand, "astral_sovereign");
+        boolean excavator = wearing(mainHand, "astral_excavator") || wearing(offHand, "astral_excavator");
+        if (sovereign) addConfiguredEffects(desired, "effects.astral_sovereign", Set.of(), false);
+        if (helmet) addConfiguredEffects(desired, "effects.astral_helmet", Set.of("water-breathing"), false);
+        if (chest) addConfiguredEffects(desired, "effects.astral_chestplate", Set.of(), false);
+        if (leggings) addConfiguredEffects(desired, "effects.astral_leggings", Set.of("jump-boost"), false);
+        if (boots) {
+            addConfiguredEffects(desired, "effects.astral_boots.passive", Set.of("speed"), true);
+            if (player.isSneaking() && !player.isOnGround() && player.getVelocity().getY() < -0.08) {
+                addConfiguredEffect(desired, "effects.astral_boots.slow-falling", false);
+            }
+        }
+        Map<String, ArrayList<TimedEffect>> active = timedEffects.get(player.getUniqueId());
+        if (active != null) {
+            active.entrySet().removeIf(entry ->
+                    ("astral_sovereign".equals(entry.getKey()) && !sovereign)
+                            || ("astral_excavator".equals(entry.getKey()) && !excavator));
+            for (ArrayList<TimedEffect> effects : active.values()) {
+                effects.removeIf(effect -> effect.expiresAt() <= currentTick);
+                for (TimedEffect effect : effects) {
+                    int remaining = (int) Math.min(Integer.MAX_VALUE, effect.expiresAt() - currentTick);
+                    mergeEffect(desired, effect.effect().withDuration(remaining));
+                }
+            }
+            active.values().removeIf(ArrayList::isEmpty);
+            if (active.isEmpty()) timedEffects.remove(player.getUniqueId());
+        }
+        reconcileEffects(player, desired);
     }
 
     private boolean wearing(ItemStack stack, String id) {
@@ -158,11 +180,29 @@ final class AstralArmorManager implements Listener {
         }
         if (excludeSpeed && type.equals(PotionEffectType.SPEED)) return;
         PotionEffect effect = new PotionEffect(type, duration, amplifier, true, false, false);
-        PotionEffect previous = effects.get(type);
+        mergeEffect(effects, effect);
+    }
+
+    private void mergeEffect(Map<PotionEffectType, PotionEffect> effects, PotionEffect effect) {
+        PotionEffect previous = effects.get(effect.getType());
         if (previous == null || effect.getAmplifier() > previous.getAmplifier()
                 || (effect.getAmplifier() == previous.getAmplifier() && effect.getDuration() > previous.getDuration())) {
-            effects.put(type, effect);
+            effects.put(effect.getType(), effect);
         }
+    }
+
+    void applyItemEffects(Player player, String itemId, String path) {
+        Map<PotionEffectType, PotionEffect> effects = new HashMap<>();
+        addConfiguredEffects(effects, path, Set.of(), false);
+        effects.values().forEach(effect -> applyItemEffect(player, itemId, effect));
+    }
+
+    void applyItemEffect(Player player, String itemId, PotionEffect effect) {
+        PotionEffect marked = new PotionEffect(effect.getType(), effect.getDuration(), effect.getAmplifier(), true, false, false);
+        timedEffects.computeIfAbsent(player.getUniqueId(), ignored -> new HashMap<>())
+                .computeIfAbsent(itemId, ignored -> new ArrayList<>())
+                .add(new TimedEffect(marked, currentTick + effect.getDuration()));
+        updatePlayer(player, player.getInventory().getItemInMainHand(), player.getInventory().getItemInOffHand());
     }
 
     private void reconcileEffects(Player player, Map<PotionEffectType, PotionEffect> desired) {
@@ -220,6 +260,7 @@ final class AstralArmorManager implements Listener {
     }
 
     private void clearEffects(Player player) {
+        timedEffects.remove(player.getUniqueId());
         Map<PotionEffectType, Integer> owned = ownedEffects.remove(player.getUniqueId());
         if (owned != null) owned.forEach((type, amplifier) -> removeOwnedEffect(player, type, amplifier));
     }
@@ -231,6 +272,24 @@ final class AstralArmorManager implements Listener {
     void shutdown() {
         Bukkit.getOnlinePlayers().forEach(this::cleanup);
         ownedEffects.clear();
+        timedEffects.clear();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onHeldSlot(PlayerItemHeldEvent event) {
+        Player player = event.getPlayer();
+        updatePlayer(player, player.getInventory().getItem(event.getNewSlot()), player.getInventory().getItemInOffHand());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        updatePlayer(event.getPlayer(), event.getMainHandItem(), event.getOffHandItem());
+    }
+
+    @EventHandler
+    public void onInventoryChange(PlayerInventorySlotChangeEvent event) {
+        Player player = event.getPlayer();
+        updatePlayer(player, player.getInventory().getItemInMainHand(), player.getInventory().getItemInOffHand());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

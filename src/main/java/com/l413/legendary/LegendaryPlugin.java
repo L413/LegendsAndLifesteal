@@ -75,6 +75,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private StashManager stashManager;
     private ServerEvents serverEvents;
     private AstralArmorManager astralArmor;
+    private LegendaryListener legendaryListener;
     private final Map<UUID, BossBar> activeBossBars = new HashMap<>();
     private final Map<String, OfflineBeacon> offlineBeacons = new HashMap<>();
     private final Set<String> trackedGlowEntries = new HashSet<>();
@@ -100,7 +101,8 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         loadOfflineBeacons();
         this.lifestealManager.registerHeartRecipe();
 
-        Bukkit.getPluginManager().registerEvents(new LegendaryListener(this), this);
+        this.legendaryListener = new LegendaryListener(this);
+        Bukkit.getPluginManager().registerEvents(this.legendaryListener, this);
         Bukkit.getPluginManager().registerEvents(new LegendaryStorageListener(this), this);
         Bukkit.getPluginManager().registerEvents(this.stashManager, this);
         Bukkit.getPluginManager().registerEvents(this.serverEvents, this);
@@ -115,7 +117,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         // Fast visual loop (every 10 ticks / 0.5s): sky beacons, glowing, and proximity boss bar
         Bukkit.getScheduler().runTaskTimer(this, this::updateBeaconsAndProximity, 20L, 10L);
         Bukkit.getScheduler().runTaskTimer(this, this::applyLegendaryOverloadPenalty, 20L, 20L);
-        Bukkit.getScheduler().runTaskTimer(this, this::applyHeldAndArmorEffects, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, this.astralArmor::tick, 1L, 1L);
 
         // Scoreboard refresh loop (every 40 ticks / 2s): updates rounded coordinates sidebar
@@ -126,6 +127,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (legendaryListener != null) {
+            legendaryListener.shutdown();
+        }
         if (astralArmor != null) {
             astralArmor.shutdown();
         }
@@ -329,6 +333,31 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                 }
                 getConfig().set(armorVersionPath, 1);
             }
+            String rideVersionPath = "legendary.shuriken-ride-version";
+            if (!getConfig().contains(rideVersionPath, true)) {
+                String ridePath = "abilities.storm_shuriken.ride.";
+                if (getConfig().contains(ridePath + "cooldown-seconds", true)
+                        && getConfig().getDouble(ridePath + "cooldown-seconds") == 8.0) {
+                    getConfig().set(ridePath + "cooldown-seconds", 20);
+                }
+                if (getConfig().contains(ridePath + "duration-seconds", true)
+                        && getConfig().getDouble(ridePath + "duration-seconds") == 3.0) {
+                    getConfig().set(ridePath + "duration-seconds", 2.0);
+                }
+                if (getConfig().contains(ridePath + "speed", true)
+                        && getConfig().getDouble(ridePath + "speed") == 1.8) {
+                    getConfig().set(ridePath + "speed", 1.0);
+                }
+                getConfig().set(rideVersionPath, 1);
+            }
+            String repairVersionPath = "legendary.heart-repair-version";
+            if (!getConfig().contains(repairVersionPath, true)) {
+                String repairPath = "item-stats.heart-repair-fraction";
+                if (getConfig().contains(repairPath, true) && getConfig().getDouble(repairPath) == 0.33) {
+                    getConfig().set(repairPath, 1.0);
+                }
+                getConfig().set(repairVersionPath, 1);
+            }
             getConfig().setDefaults(defaults);
             getConfig().options().copyDefaults(true);
             saveConfig();
@@ -403,12 +432,16 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private void refreshPlayerLegendaryItems(Player player) {
         refreshInventory(player.getInventory());
         refreshInventory(player.getEnderChest());
+        ItemStack cursor = player.getOpenInventory().getCursor();
+        if (lifestealManager.refreshHeartLore(cursor)) {
+            player.getOpenInventory().setCursor(cursor);
+        }
     }
 
     private void refreshInventory(Inventory inventory) {
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
-            if (getLegendaryId(stack) != null) {
+            if (getLegendaryId(stack) != null || lifestealManager.isHeart(stack)) {
                 refreshLegendaryStack(stack);
                 inventory.setItem(slot, stack);
             }
@@ -416,6 +449,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     }
 
     private void refreshLegendaryStack(ItemStack stack) {
+        lifestealManager.refreshHeartLore(stack);
         String id = getLegendaryId(stack);
         LegendaryItem definition = id == null ? null : registry.getById(id);
         if (definition != null) {
@@ -427,32 +461,22 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         refreshLegendaryStack(stack);
     }
 
-    public void applyConfiguredEffects(Player player, String path) {
-        var effects = getConfig().getConfigurationSection(path);
-        if (effects == null) {
-            return;
+    double getHeartRepairFraction() {
+        String path = "item-stats.heart-repair-fraction";
+        Object configured = getConfig().get(path);
+        if (!(configured instanceof Number number) || !Double.isFinite(number.doubleValue())) {
+            warnConfigOnce(path, "Expected a number from 0 to 1; using 1.");
+            return 1.0;
         }
-        for (String key : effects.getKeys(false)) {
-            applyConfiguredEffect(player, path + "." + key);
+        double value = number.doubleValue();
+        if (value < 0.0 || value > 1.0) {
+            warnConfigOnce(path, "Expected a number from 0 to 1; clamping the value.");
         }
+        return Math.max(0.0, Math.min(1.0, value));
     }
 
-    public void applyConfiguredEffect(Player player, String path) {
-        var definition = getConfig().getConfigurationSection(path);
-        if (definition == null) {
-            warnConfigOnce(path, "Expected an effect configuration section.");
-            return;
-        }
-        String typeName = definition.getString("type", "");
-        NamespacedKey effectKey = NamespacedKey.minecraft(typeName.toLowerCase(java.util.Locale.ROOT));
-        var type = Registry.POTION_EFFECT_TYPE.get(effectKey);
-        int duration = definition.getInt("duration-ticks", 0);
-        int amplifier = definition.getInt("amplifier", 0);
-        if (type == null || duration <= 0 || amplifier < 0) {
-            warnConfigOnce(path, "Invalid potion effect type, duration, or amplifier.");
-            return;
-        }
-        player.addPotionEffect(new PotionEffect(type, duration, amplifier, true, false, true));
+    AstralArmorManager getAstralArmor() {
+        return astralArmor;
     }
 
     void warnConfigOnce(String path, String message) {
@@ -692,8 +716,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             Set<String> carriedIds = getLegendaryIdsInInventory(player);
             if (!carriedIds.isEmpty()) {
                 player.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 40, 0, false, false));
-                for (String id : carriedIds) {
-                    spawnBeaconBeam(player.getLocation(), id);
+                if (!serverEvents.isBloodMoonActive()) {
+                    for (String id : carriedIds) {
+                        spawnBeaconBeam(player.getLocation(), id);
+                    }
                 }
             }
         }
@@ -853,6 +879,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     }
 
     private void spawnBeaconBeam(Location base, String legendaryId) {
+        spawnBeaconBeam(base, getLegendaryColor(legendaryId));
+    }
+
+    void spawnBeaconBeam(Location base, Color beamColor) {
         World world = base.getWorld();
         if (world == null) return;
 
@@ -861,7 +891,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         int startY = base.getBlockY();
         int maxY = Math.min(world.getMaxHeight(), startY + 220);
 
-        Color beamColor = getLegendaryColor(legendaryId);
         Particle.DustOptions beamCore = new Particle.DustOptions(beamColor, 2.5f);
 
         for (int y = startY; y <= maxY; y += 2) {
@@ -1215,26 +1244,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     private int getLegendaryItemCount(ItemStack stack) {
         return getLegendaryId(stack) == null ? 0 : stack.getAmount();
-    }
-
-    private void applyHeldAndArmorEffects() {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            applyHeldWeaponEffects(player, player.getInventory().getItemInMainHand());
-            applyHeldWeaponEffects(player, player.getInventory().getItemInOffHand());
-        }
-    }
-
-    private void applyHeldWeaponEffects(Player player, ItemStack stack) {
-        String id = getLegendaryId(stack);
-        if (id == null || registry.getById(id) == null) {
-            return;
-        }
-
-        switch (id) {
-            case "astral_sovereign" -> applyConfiguredEffects(player, "effects.astral_sovereign");
-            default -> {
-            }
-        }
     }
 
     public String getHeldLegendaryId(Player player) {

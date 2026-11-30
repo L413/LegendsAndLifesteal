@@ -1,5 +1,6 @@
 package com.l413.legendary;
 
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
@@ -16,6 +17,7 @@ import org.bukkit.block.Container;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Snowball;
@@ -28,6 +30,7 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
@@ -48,7 +51,11 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.HashMap;
@@ -69,6 +76,10 @@ public class LegendaryListener implements Listener {
     private final Set<UUID> activeSkyLaunches = new HashSet<>();
     private final Set<UUID> airborneSkyLaunches = new HashSet<>();
     private final Set<UUID> skyLaunchFallImmunity = new HashSet<>();
+    private final Map<UUID, ShurikenRide> shurikenRides = new HashMap<>();
+    private final Map<UUID, World> shurikenLandings = new HashMap<>();
+
+    private record ShurikenRide(ItemDisplay display, BukkitTask task) {}
 
     public LegendaryListener(LegendaryPlugin plugin) {
         this.plugin = plugin;
@@ -78,6 +89,7 @@ public class LegendaryListener implements Listener {
         this.safeDropYKey = new NamespacedKey(plugin, "safe_drop_y");
         this.safeDropZKey = new NamespacedKey(plugin, "safe_drop_z");
         Bukkit.getScheduler().runTaskTimer(plugin, this::protectDroppedLegendaries, 1L, 5L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::checkShurikenLandings, 1L, 1L);
     }
 
     @EventHandler
@@ -263,7 +275,7 @@ public class LegendaryListener implements Listener {
             return;
         }
 
-        plugin.applyConfiguredEffects(player, "abilities.astral_sovereign.ward.effects");
+        plugin.getAstralArmor().applyItemEffects(player, "astral_sovereign", "abilities.astral_sovereign.ward.effects");
         Location effectLocation = player.getLocation().add(0.0, 1.0, 0.0);
         player.getWorld().spawnParticle(
                 Particle.DUST,
@@ -291,43 +303,84 @@ public class LegendaryListener implements Listener {
         int durationTicks = Math.max(1, (int) Math.round(
                 plugin.getConfig().getDouble("abilities.astral_excavator.haste.duration-seconds", 10.0) * 20.0
         ));
-        player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE, durationTicks, amplifier, true, false, true));
+        plugin.getAstralArmor().applyItemEffect(player, "astral_excavator",
+                new PotionEffect(PotionEffectType.HASTE, durationTicks, amplifier, true, false, false));
         player.getWorld().playSound(player.getLocation(), Sound.BLOCK_BEACON_POWER_SELECT, 1.0f, 1.8f);
     }
 
     private void activateShurikenRide(Player player) {
+        UUID playerId = player.getUniqueId();
+        if (shurikenRides.containsKey(playerId)) {
+            player.sendActionBar(Component.text("The Shuriken ride is already active.", NamedTextColor.YELLOW));
+            return;
+        }
         if (!tryUseAbility(
                 player,
                 player.getInventory().getItemInMainHand(),
                 "shuriken_ride",
-                configSecondsMillis("abilities.storm_shuriken.ride.cooldown-seconds")
+                configSecondsMillis("abilities.storm_shuriken.ride.cooldown-seconds"),
+                false
         ) || !damageShuriken(player)) {
             return;
         }
 
         Vector direction = player.getEyeLocation().getDirection().normalize();
-        double configuredSpeed = plugin.getConfig().getDouble("abilities.storm_shuriken.ride.speed", 1.8);
-        double speed = Double.isFinite(configuredSpeed) ? Math.max(0.1, configuredSpeed) : 1.8;
+        double configuredSpeed = plugin.getConfig().getDouble("abilities.storm_shuriken.ride.speed", 1.0);
+        double speed;
+        if (!Double.isFinite(configuredSpeed) || configuredSpeed <= 0.0) {
+            plugin.warnConfigOnce("abilities.storm_shuriken.ride.speed", "Expected a positive speed; using 1.0.");
+            speed = 1.0;
+        } else {
+            speed = configuredSpeed;
+        }
         double configuredDuration = plugin.getConfig().getDouble(
                 "abilities.storm_shuriken.ride.duration-seconds",
-                3.0
+                2.0
         );
-        int rideTicks = Double.isFinite(configuredDuration)
-                ? Math.max(1, (int) Math.ceil(Math.max(0.0, configuredDuration) * 20.0))
-                : 60;
-        UUID playerId = player.getUniqueId();
+        int rideTicks;
+        if (!Double.isFinite(configuredDuration) || configuredDuration <= 0.0) {
+            plugin.warnConfigOnce("abilities.storm_shuriken.ride.duration-seconds", "Expected a positive duration; using 2.0.");
+            rideTicks = 40;
+        } else {
+            rideTicks = Math.max(1, (int) Math.ceil(configuredDuration * 20.0));
+        }
+        World rideWorld = player.getWorld();
+        ItemStack visualItem = new ItemStack(Material.SNOWBALL);
+        visualItem.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("legendary", "storm_shuriken"));
+        ItemDisplay display = rideWorld.spawn(shurikenRideLocation(player), ItemDisplay.class, entity -> {
+            entity.setPersistent(false);
+            entity.setGravity(false);
+            entity.setItemStack(visualItem);
+            entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            setShurikenRideTransform(entity, -0.1 - player.getHeight() * 0.75);
+        });
+        if (!display.isValid() || !player.addPassenger(display)) {
+            display.remove();
+            plugin.getLogger().warning("Could not attach the Shuriken ride display to " + player.getName() + ".");
+            player.sendActionBar(Component.text("Could not start the Shuriken ride.", NamedTextColor.RED));
+            return;
+        }
         player.getWorld().playSound(player.getLocation(), Sound.ITEM_TRIDENT_THROW, 1.0f, 0.8f);
-        player.getWorld().spawnParticle(Particle.GUST, player.getLocation(), 8, 0.35, 0.35, 0.35, 0.05);
+        shurikenLandings.put(playerId, rideWorld);
+        shurikenWindBurst(player);
 
-        new BukkitRunnable() {
+        BukkitTask task = new BukkitRunnable() {
             private int ticks;
+            private double lastOffset = Double.NaN;
 
             @Override
             public void run() {
                 Player rider = Bukkit.getPlayer(playerId);
-                if (rider == null || !rider.isOnline() || ticks++ >= rideTicks) {
-                    cancel();
+                if (rider == null || !rider.isOnline() || rider.isDead() || !display.isValid()
+                        || display.getVehicle() != rider || !rider.getWorld().equals(rideWorld)
+                        || ticks++ >= rideTicks) {
+                    stopShurikenRide(playerId);
                     return;
+                }
+                double offset = rider.getLocation().getY() - display.getLocation().getY() - 0.1;
+                if (!Double.isFinite(lastOffset) || Math.abs(offset - lastOffset) > 0.01) {
+                    setShurikenRideTransform(display, offset);
+                    lastOffset = offset;
                 }
                 rider.setVelocity(direction.clone().multiply(speed));
                 rider.setFallDistance(0.0f);
@@ -344,6 +397,71 @@ public class LegendaryListener implements Listener {
                 }
             }
         }.runTaskTimer(plugin, 0L, 1L);
+        shurikenRides.put(playerId, new ShurikenRide(display, task));
+    }
+
+    private Location shurikenRideLocation(Player player) {
+        Location location = player.getLocation().add(0.0, -0.1, 0.0);
+        location.setYaw(0.0f);
+        location.setPitch(0.0f);
+        return location;
+    }
+
+    private void setShurikenRideTransform(ItemDisplay display, double verticalOffset) {
+        // The resource-pack model is off-center and lies in the XY plane.
+        display.setTransformation(new Transformation(
+                new Vector3f(0.0f, (float) verticalOffset, 0.65f),
+                new Quaternionf().rotateX((float) Math.PI / 2.0f),
+                new Vector3f(5.0f),
+                new Quaternionf()
+        ));
+    }
+
+    private void stopShurikenRide(UUID playerId) {
+        ShurikenRide ride = shurikenRides.remove(playerId);
+        if (ride != null) {
+            ride.task().cancel();
+            ride.display().remove();
+        }
+    }
+
+    private void checkShurikenLandings() {
+        for (UUID playerId : new HashSet<>(shurikenLandings.keySet())) {
+            Player player = Bukkit.getPlayer(playerId);
+            if (player == null || !player.isOnline() || player.isDead()
+                    || !player.getWorld().equals(shurikenLandings.get(playerId))) {
+                shurikenLandings.remove(playerId);
+            } else if (!shurikenRides.containsKey(playerId) && (player.isOnGround() || player.isInWater())) {
+                finishShurikenLanding(player);
+            }
+        }
+    }
+
+    private void finishShurikenLanding(Player player) {
+        if (shurikenLandings.remove(player.getUniqueId()) != null) {
+            shurikenWindBurst(player);
+        }
+    }
+
+    private void shurikenWindBurst(Player player) {
+        Location center = player.getLocation();
+        World world = player.getWorld();
+        world.spawnParticle(Particle.GUST, center, 8, 0.3, 0.2, 0.3, 0.03);
+        world.spawnParticle(Particle.CLOUD, center, 12, 0.45, 0.15, 0.45, 0.04);
+        world.playSound(center, Sound.ENTITY_WIND_CHARGE_WIND_BURST, 0.6f, 1.3f);
+        for (LivingEntity target : world.getNearbyLivingEntities(center, 2.0, 2.0, 2.0)) {
+            if (target.equals(player) || target.getLocation().distanceSquared(center) > 4.0) continue;
+            Vector direction = target.getLocation().toVector().subtract(center.toVector()).setY(0);
+            if (direction.lengthSquared() < 1.0e-6) continue;
+            target.setVelocity(target.getVelocity().add(direction.normalize().multiply(0.35).setY(0.2)));
+        }
+    }
+
+    void shutdown() {
+        for (UUID playerId : new HashSet<>(shurikenRides.keySet())) {
+            stopShurikenRide(playerId);
+        }
+        shurikenLandings.clear();
     }
 
     private void activateShurikenBurst(Player player) {
@@ -707,6 +825,19 @@ public class LegendaryListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onMobDeath(EntityDeathEvent event) {
+        if (event.getEntity() instanceof Player || event.getDroppedExp() <= 0) return;
+        Player killer = event.getEntity().getKiller();
+        if (killer == null || (!"astral_sovereign".equals(plugin.getLegendaryId(killer.getInventory().getItemInMainHand()))
+                && !"astral_sovereign".equals(plugin.getLegendaryId(killer.getInventory().getItemInOffHand())))) return;
+        int experience = event.getDroppedExp();
+        if (experience > Integer.MAX_VALUE / 2) {
+            plugin.getLogger().warning("Astral Sovereign XP bonus exceeded the maximum drop; clamping it.");
+        }
+        event.setDroppedExp((int) Math.min(Integer.MAX_VALUE, experience * 2L));
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onMeleeDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker)
@@ -774,7 +905,7 @@ public class LegendaryListener implements Listener {
     }
 
     private void applyAstralHit(Player attacker, LivingEntity target) {
-        plugin.applyConfiguredEffects(attacker, "abilities.astral_sovereign.on-hit.effects");
+        plugin.getAstralArmor().applyItemEffects(attacker, "astral_sovereign", "abilities.astral_sovereign.on-hit.effects");
         double chance = plugin.getConfig().getDouble(
                 "abilities.astral_sovereign.on-hit.astral-burst-chance",
                 0.15
@@ -827,6 +958,10 @@ public class LegendaryListener implements Listener {
             return;
         }
         UUID playerId = player.getUniqueId();
+        if (shurikenLandings.containsKey(playerId)) {
+            event.setCancelled(true);
+            if (!shurikenRides.containsKey(playerId)) finishShurikenLanding(player);
+        }
         if (skyLaunchFallImmunity.remove(playerId)) {
             event.setCancelled(true);
         }
@@ -875,6 +1010,8 @@ public class LegendaryListener implements Listener {
 
     private void clearPlayerAbilityState(Player player) {
         UUID playerId = player.getUniqueId();
+        stopShurikenRide(playerId);
+        shurikenLandings.remove(playerId);
         activeSkyLaunches.remove(playerId);
         airborneSkyLaunches.remove(playerId);
         skyLaunchFallImmunity.remove(playerId);

@@ -123,9 +123,7 @@ public record LegendaryItem(
 
         ItemMeta meta = item.getItemMeta();
         Map<Enchantment, Integer> enchantments = requiredEnchantments(plugin);
-        if (equipmentSlot != null) {
-            meta.lore(configuredLore(plugin, enchantments));
-        }
+        meta.lore(configuredLore(plugin, enchantments));
         for (Enchantment existing : new ArrayList<>(meta.getEnchants().keySet())) {
             meta.removeEnchant(existing);
         }
@@ -187,8 +185,9 @@ public record LegendaryItem(
             itemLore.add(Component.text("Fixed enchantment(s): " + enchantmentLore + ". No other enchants allowed.", NamedTextColor.GRAY)
                     .decoration(TextDecoration.ITALIC, false));
         }
-        int repairPercent = (int) Math.round(plugin.getConfig().getDouble("item-stats.heart-repair-fraction", 0.33) * 100.0);
-        itemLore.add(Component.text("Repair with a Heart of Life in an anvil (+" + repairPercent + "% max durability).", NamedTextColor.GOLD)
+        double fraction = plugin.getHeartRepairFraction();
+        String repair = fraction == 1.0 ? "fully repairs" : "restores up to " + Math.round(fraction * 100.0) + "% durability to";
+        itemLore.add(Component.text("A Heart of Life " + repair + " this item in an anvil.", NamedTextColor.GOLD)
                 .decoration(TextDecoration.ITALIC, false));
         return itemLore;
     }

@@ -3,6 +3,8 @@ crafted:
 
 legendary:
   armor-balance-version: 1
+  shuriken-ride-version: 1
+  heart-repair-version: 1
   logout-behavior: beacon
   tracker-coordinate-rounding: 250
   tracker-show-dimension: true
@@ -34,8 +36,11 @@ events:
     duration-minutes: 30
     lock-stash: true
     glow-legendary-holders: true
+    bedrock-holder-particles: true
     red-sky-particles: true
     bonus-heart-steal: 1
+    hostile-spawn-multiplier: 3
+    crazy-mob-chance: 0.02
   supply-drop:
     world: world
     center-x: 0
@@ -129,7 +134,7 @@ item-stats:
   durability-multipliers:
     default: 1.1
     astral_excavator: 9.0
-  heart-repair-fraction: 0.33
+  heart-repair-fraction: 1.0
   items:
     astral_sovereign:
       attack-damage: 10.0
@@ -177,10 +182,6 @@ effects:
     passive:
       dolphins-grace: {type: DOLPHINS_GRACE, amplifier: 0, duration-ticks: 45}
     slow-falling: {type: SLOW_FALLING, amplifier: 1, duration-ticks: 100}
-  astral_set:
-    regeneration: {type: REGENERATION, amplifier: 0, duration-ticks: 30}
-    fire-resistance: {type: FIRE_RESISTANCE, amplifier: 0, duration-ticks: 45}
-
 abilities:
   astral_sovereign:
     on-hit:
@@ -206,9 +207,9 @@ abilities:
       landing-burst-vertical-knockback: 0.65
   storm_shuriken:
     ride:
-      cooldown-seconds: 8
-      duration-seconds: 3.0
-      speed: 1.8
+      cooldown-seconds: 20
+      duration-seconds: 2.0
+      speed: 1.0
     burst:
       cooldown-seconds: 2.5
       projectile-count: 3
