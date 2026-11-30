@@ -333,6 +333,22 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                 }
                 getConfig().set(armorVersionPath, 1);
             }
+            String leggingsSpeedVersionPath = "legendary.leggings-speed-version";
+            if (!getConfig().contains(leggingsSpeedVersionPath, true)) {
+                String speedPath = "effects.astral_leggings.speed.amplifier";
+                if (getConfig().contains(speedPath, true) && getConfig().getInt(speedPath) == 1) {
+                    getConfig().set(speedPath, 0);
+                }
+                getConfig().set(leggingsSpeedVersionPath, 1);
+            }
+            String moonSpawnVersionPath = "legendary.blood-moon-spawn-version";
+            if (!getConfig().contains(moonSpawnVersionPath, true)) {
+                String chancePath = "events.blood-moon.crazy-mob-chance";
+                if (getConfig().contains(chancePath, true) && getConfig().getDouble(chancePath) == 0.02) {
+                    getConfig().set(chancePath, 0.05);
+                }
+                getConfig().set(moonSpawnVersionPath, 1);
+            }
             String rideVersionPath = "legendary.shuriken-ride-version";
             if (!getConfig().contains(rideVersionPath, true)) {
                 String ridePath = "abilities.storm_shuriken.ride.";

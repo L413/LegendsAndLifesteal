@@ -88,10 +88,18 @@ glowing outline. Detection requires Geyser-Spigot or Floodgate on the Paper
 server. For a proxy, install Floodgate on the backend, enable
 `send-floodgate-data` on the proxy, and share its key with the backend.
 
-Natural hostile mob spawns in the Blood Moon Overworld are tripled by default
-(`hostile-spawn-multiplier`). Each spawned mob has a 2% `crazy-mob-chance` to
-gain double base health, Speed II, and Strength II; these buffs last until the
-mob dies or despawns.
+During Blood Moon, `hostile-spawn-multiplier` (default 3) raises the Overworld's
+natural monster cap and reduces its spawn-attempt interval where possible; it
+does not duplicate individual mobs. The interval cannot be shorter than one
+tick, so the actual increase depends on the world's spawn settings and mob cap.
+The previous settings are restored when the event ends. Disabled natural spawning
+remains disabled.
+
+On suitable ground, 3% of natural hostile spawns (`unusual-mob-chance`) may be
+replaced by a blaze, magma cube, wither skeleton, pillager, vindicator, or
+evoker. Each resulting mob has a 5% `crazy-mob-chance` to gain double base
+health, Speed II, and Strength II; these buffs last until the mob dies or
+despawns. Existing 2% defaults migrate to 5%, while other custom chances remain.
 
 Supply Drops use the configured world, center, radius, unlock delay, and list of
 single-entry material-to-amount loot mappings. `physical-hearts` creates individual Heart of
@@ -246,7 +254,7 @@ bypasses ability cooldowns except for the Shuriken ride.
 | **Astral Crown** | While worn: Night Vision, 50% shorter Poison, Wither, Slowness, Weakness and Darkness, and 15% extra melee/projectile damage to glowing targets or targets below half health. |
 | **Astral Chestplate** | While worn: Resistance I, +2 maximum hearts, and 50% knockback resistance. |
 | **Astral Excavator** | Efficiency V; mines a 3×3 plane based on the block face hit. Sneak + right-click: Haste 100 for 10 seconds (60-second cooldown). Durability is 9× a Netherite pickaxe. |
-| **Astral Greaves** | While worn: Speed II, one-block steps (with the normal 0.6 base step height), and 10% faster attacks. |
+| **Astral Greaves** | While worn: Speed I, one-block steps (with the normal 0.6 base step height), and 10% faster attacks. |
 | **Astral Striders** | While worn: Dolphin's Grace and fall-damage immunity. While sneaking and falling: Slow Falling II, ending when sneak is released or the player lands. |
 
 Item-granted potion effects end when their source is no longer held or equipped;

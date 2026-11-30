@@ -23,7 +23,11 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Enemy;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -65,12 +69,20 @@ final class ServerEvents implements Listener {
     private static final BlockFace[] HORIZONTAL = {BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST};
     private static final Particle.DustOptions RED_DUST = new Particle.DustOptions(Color.fromRGB(190, 15, 25), 2.5f);
     private static final Color DROP_COLOR = Color.fromRGB(255, 200, 40);
+    private static final EntityType[] UNUSUAL_MOBS = {
+            EntityType.BLAZE, EntityType.MAGMA_CUBE, EntityType.WITHER_SKELETON,
+            EntityType.PILLAGER, EntityType.VINDICATOR, EntityType.EVOKER
+    };
     private final LegendaryPlugin plugin;
     private final LifestealManager lifesteal;
     private final NamespacedKey dropKey;
     private World moonWorld;
     private Boolean daylightRule;
     private Boolean weatherRule;
+    private int monsterSpawnLimit;
+    private boolean monsterSpawnLimitChanged;
+    private int monsterSpawnInterval;
+    private boolean monsterSpawnIntervalChanged;
     private BossBar moonBar;
     private BukkitTask moonTask;
     private long moonEnd;
@@ -140,6 +152,11 @@ final class ServerEvents implements Listener {
             error(sender, "Could not read the Overworld time and weather gamerules.");
             return;
         }
+        int multiplier = plugin.getConfig().getInt("events.blood-moon.hostile-spawn-multiplier", 3);
+        if (multiplier < 1 || multiplier > 10) {
+            plugin.warnConfigOnce("events.blood-moon.hostile-spawn-multiplier", "Expected an integer from 1 to 10; using 3.");
+            multiplier = 3;
+        }
         moonWorld = world;
         daylightRule = daylight;
         weatherRule = weather;
@@ -154,6 +171,25 @@ final class ServerEvents implements Listener {
         world.setTime(18000);
         world.setStorm(true);
         world.setThundering(true);
+        monsterSpawnLimit = world.getSpawnLimit(SpawnCategory.MONSTER);
+        monsterSpawnLimitChanged = monsterSpawnLimit >= 0;
+        if (monsterSpawnLimitChanged) {
+            long boostedLimit = (long) monsterSpawnLimit * multiplier;
+            if (boostedLimit > Integer.MAX_VALUE) {
+                plugin.warnConfigOnce("events.blood-moon.hostile-spawn-multiplier", "Monster spawn limit exceeded the maximum; clamping it.");
+            }
+            world.setSpawnLimit(SpawnCategory.MONSTER, (int) Math.min(Integer.MAX_VALUE, boostedLimit));
+        } else {
+            plugin.getLogger().warning("Could not read the effective monster spawn limit for the Blood Moon.");
+        }
+        long interval = world.getTicksPerSpawns(SpawnCategory.MONSTER);
+        monsterSpawnIntervalChanged = interval > 0 && interval <= Integer.MAX_VALUE;
+        if (monsterSpawnIntervalChanged) {
+            monsterSpawnInterval = (int) interval;
+            world.setTicksPerSpawns(SpawnCategory.MONSTER, Math.max(1, monsterSpawnInterval / multiplier));
+        } else if (interval > Integer.MAX_VALUE) {
+            plugin.getLogger().warning("Monster spawn interval is too large to adjust for the Blood Moon.");
+        }
         moonDuration = minutes * 60_000L;
         moonEnd = System.currentTimeMillis() + moonDuration;
         moonBar = BossBar.bossBar(Component.text("Blood Moon", NamedTextColor.RED), 1f, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
@@ -222,6 +258,14 @@ final class ServerEvents implements Listener {
         }
         moonWorld.setStorm(false);
         moonWorld.setThundering(false);
+        if (monsterSpawnLimitChanged) {
+            moonWorld.setSpawnLimit(SpawnCategory.MONSTER, monsterSpawnLimit);
+            monsterSpawnLimitChanged = false;
+        }
+        if (monsterSpawnIntervalChanged) {
+            moonWorld.setTicksPerSpawns(SpawnCategory.MONSTER, monsterSpawnInterval);
+            monsterSpawnIntervalChanged = false;
+        }
         Bukkit.getOnlinePlayers().forEach(p -> p.hideBossBar(moonBar));
         moonWorld = null;
         moonBar = null;
@@ -235,42 +279,43 @@ final class ServerEvents implements Listener {
         if (!isBloodMoonActive() || !original.getWorld().equals(moonWorld)
                 || event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.NATURAL
                 || !(original instanceof Enemy)) return;
-        Location origin = event.getLocation().clone();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!isBloodMoonActive() || !origin.getWorld().equals(moonWorld) || !original.isValid()) return;
-            int multiplier = plugin.getConfig().getInt("events.blood-moon.hostile-spawn-multiplier", 3);
-            if (multiplier < 1 || multiplier > 10) {
-                plugin.warnConfigOnce("events.blood-moon.hostile-spawn-multiplier", "Expected an integer from 1 to 10; using 3.");
-                multiplier = 3;
+            if (!isBloodMoonActive() || !original.getWorld().equals(moonWorld) || !original.isValid()) return;
+            LivingEntity mob = original;
+            if (ThreadLocalRandom.current().nextDouble() < moonChance("unusual-mob-chance", 0.03)) {
+                mob = replaceWithUnusualMob(original);
             }
-            double chance = plugin.getConfig().getDouble("events.blood-moon.crazy-mob-chance", 0.02);
-            if (!Double.isFinite(chance) || chance < 0 || chance > 1) {
-                plugin.warnConfigOnce("events.blood-moon.crazy-mob-chance", "Expected a number from 0 to 1; using 0.02.");
-                chance = 0.02;
-            }
-            makeCrazyWithChance(original, chance);
-            for (int i = 1; i < multiplier; i++) {
-                Location location = nearbySpawnLocation(original, origin);
-                var spawned = origin.getWorld().spawnEntity(location, original.getType(), CreatureSpawnEvent.SpawnReason.CUSTOM);
-                if (spawned instanceof LivingEntity mob && spawned.isValid()) makeCrazyWithChance(mob, chance);
-            }
+            makeCrazyWithChance(mob, moonChance("crazy-mob-chance", 0.05));
         });
     }
 
-    private Location nearbySpawnLocation(LivingEntity original, Location origin) {
-        boolean solidGround = origin.clone().subtract(0, 0.1, 0).getBlock().getType().isSolid();
-        boolean liquid = origin.getBlock().isLiquid();
-        for (int attempt = 0; attempt < 8; attempt++) {
-            double x = ThreadLocalRandom.current().nextDouble(-3.0, 3.0);
-            double z = ThreadLocalRandom.current().nextDouble(-3.0, 3.0);
-            Location candidate = origin.clone().add(x, 0, z);
-            if (!candidate.getWorld().isChunkLoaded(candidate.getBlockX() >> 4, candidate.getBlockZ() >> 4)
-                    || candidate.getBlock().isLiquid() != liquid
-                    || (solidGround && !candidate.clone().subtract(0, 0.1, 0).getBlock().getType().isSolid())
-                    || original.collidesAt(candidate)) continue;
-            return candidate;
+    private double moonChance(String key, double fallback) {
+        String path = "events.blood-moon." + key;
+        Object value = plugin.getConfig().get(path);
+        if (!(value instanceof Number number) || !Double.isFinite(number.doubleValue())
+                || number.doubleValue() < 0 || number.doubleValue() > 1) {
+            plugin.warnConfigOnce(path, "Expected a number from 0 to 1; using " + fallback + ".");
+            return fallback;
         }
-        return origin;
+        return number.doubleValue();
+    }
+
+    private LivingEntity replaceWithUnusualMob(LivingEntity original) {
+        Location origin = original.getLocation();
+        if (original.getVehicle() != null || !original.getPassengers().isEmpty()
+                || origin.getBlock().isLiquid() || !origin.clone().subtract(0, 0.1, 0).getBlock().getType().isSolid()) {
+            return original;
+        }
+        EntityType type = UNUSUAL_MOBS[ThreadLocalRandom.current().nextInt(UNUSUAL_MOBS.length)];
+        Entity spawned = origin.getWorld().spawnEntity(origin, type, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        if (!(spawned instanceof Mob replacement) || !spawned.isValid()) return original;
+        if (replacement.collidesAt(origin)) {
+            replacement.remove();
+            return original;
+        }
+        replacement.setRemoveWhenFarAway(true);
+        original.remove();
+        return replacement;
     }
 
     private void makeCrazyWithChance(LivingEntity mob, double chance) {

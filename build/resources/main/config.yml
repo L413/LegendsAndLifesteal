@@ -3,6 +3,8 @@ crafted:
 
 legendary:
   armor-balance-version: 1
+  leggings-speed-version: 1
+  blood-moon-spawn-version: 1
   shuriken-ride-version: 1
   heart-repair-version: 1
   logout-behavior: beacon
@@ -40,7 +42,8 @@ events:
     red-sky-particles: true
     bonus-heart-steal: 1
     hostile-spawn-multiplier: 3
-    crazy-mob-chance: 0.02
+    crazy-mob-chance: 0.05
+    unusual-mob-chance: 0.03
   supply-drop:
     world: world
     center-x: 0
@@ -177,7 +180,7 @@ effects:
   astral_chestplate:
     resistance: {type: RESISTANCE, amplifier: 0, duration-ticks: 45}
   astral_leggings:
-    speed: {type: SPEED, amplifier: 1, duration-ticks: 45}
+    speed: {type: SPEED, amplifier: 0, duration-ticks: 45}
   astral_boots:
     passive:
       dolphins-grace: {type: DOLPHINS_GRACE, amplifier: 0, duration-ticks: 45}

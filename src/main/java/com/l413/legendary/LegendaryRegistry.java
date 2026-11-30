@@ -199,7 +199,7 @@ public class LegendaryRegistry {
                 0.0,
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("While worn: Speed II, higher steps and faster attacks.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
+                        Component.text("While worn: Speed I, higher steps and faster attacks.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(
