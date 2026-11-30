@@ -43,7 +43,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemBreakEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -67,7 +66,6 @@ public class LegendaryListener implements Listener {
     private final NamespacedKey safeDropZKey;
     private final Map<UUID, BlockFace> excavatorMiningFaces = new HashMap<>();
     private final Set<UUID> areaBreaking = new HashSet<>();
-    private final Set<UUID> astralBootSlowFalling = new HashSet<>();
     private final Set<UUID> activeSkyLaunches = new HashSet<>();
     private final Set<UUID> airborneSkyLaunches = new HashSet<>();
     private final Set<UUID> skyLaunchFallImmunity = new HashSet<>();
@@ -618,23 +616,6 @@ public class LegendaryListener implements Listener {
                 triggerSkyLaunchLandingBurst(player);
             }
         }
-        boolean shouldHaveSlowFalling = player.isSneaking()
-                && !player.isOnGround()
-                && player.getVelocity().getY() < -0.08
-                && "astral_boots".equals(plugin.getLegendaryId(player.getInventory().getBoots()));
-        if (shouldHaveSlowFalling) {
-            plugin.applyConfiguredEffect(player, "effects.astral_boots.slow-falling");
-            astralBootSlowFalling.add(playerId);
-        } else if (astralBootSlowFalling.remove(playerId)) {
-            player.removePotionEffect(PotionEffectType.SLOW_FALLING);
-        }
-    }
-
-    @EventHandler
-    public void onPlayerToggleSneak(PlayerToggleSneakEvent event) {
-        if (!event.isSneaking() && astralBootSlowFalling.remove(event.getPlayer().getUniqueId())) {
-            event.getPlayer().removePotionEffect(PotionEffectType.SLOW_FALLING);
-        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -894,7 +875,6 @@ public class LegendaryListener implements Listener {
 
     private void clearPlayerAbilityState(Player player) {
         UUID playerId = player.getUniqueId();
-        astralBootSlowFalling.remove(playerId);
         activeSkyLaunches.remove(playerId);
         airborneSkyLaunches.remove(playerId);
         skyLaunchFallImmunity.remove(playerId);

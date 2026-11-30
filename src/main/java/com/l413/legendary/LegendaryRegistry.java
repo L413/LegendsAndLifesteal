@@ -118,7 +118,8 @@ public class LegendaryRegistry {
                 0.0,
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("While worn: Night Vision and Water Breathing.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("While worn: Night Vision and shorter harmful effects.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("Bonus damage against glowing or weakened targets.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
@@ -132,8 +133,7 @@ public class LegendaryRegistry {
                     recipe.setIngredient('N', Material.NETHERITE_HELMET);
                     recipe.setIngredient('H', Material.HEAVY_CORE);
                 },
-                EquipmentSlot.HEAD,
-                0.0
+                EquipmentSlot.HEAD
         ));
 
         register(new LegendaryItem(
@@ -146,7 +146,7 @@ public class LegendaryRegistry {
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("While worn: Resistance I.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                        Component.text("+2 maximum health.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("Bonus maximum health and knockback resistance.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
@@ -160,8 +160,7 @@ public class LegendaryRegistry {
                     recipe.setIngredient('N', Material.NETHER_STAR);
                     recipe.setIngredient('S', Material.NETHERITE_CHESTPLATE);
                 },
-                EquipmentSlot.CHEST,
-                2.0
+                EquipmentSlot.CHEST
         ));
 
         register(new LegendaryItem(
@@ -199,7 +198,7 @@ public class LegendaryRegistry {
                 0.0,
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("While worn: Speed I and Jump Boost I.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("While worn: Speed II, higher steps and faster attacks.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
@@ -212,8 +211,7 @@ public class LegendaryRegistry {
                     recipe.setIngredient('N', Material.NETHER_STAR);
                     recipe.setIngredient('L', Material.NETHERITE_LEGGINGS);
                 },
-                EquipmentSlot.LEGS,
-                0.0
+                EquipmentSlot.LEGS
         ));
 
         register(new LegendaryItem(
@@ -225,7 +223,7 @@ public class LegendaryRegistry {
                 0.0,
                 List.of(
                         Component.text("Astral armor set piece.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("While worn: Speed I and Dolphin's Grace.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                        Component.text("While worn: Dolphin's Grace and fall-damage immunity.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Sneak while falling to gain Slow Falling II; it ends when you release sneak or land.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("Full set: Regeneration and Fire Resistance.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                 ),
@@ -239,8 +237,7 @@ public class LegendaryRegistry {
                     recipe.setIngredient('N', Material.NETHER_STAR);
                     recipe.setIngredient('B', Material.NETHERITE_BOOTS);
                 },
-                EquipmentSlot.FEET,
-                0.0
+                EquipmentSlot.FEET
         ));
     }
 

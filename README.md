@@ -228,12 +228,20 @@ bypasses ability cooldowns.
 | **Astral Sovereign** | While held: Speed I, Jump Boost I, and Night Vision. On hit: Regeneration; 15% chance of an astral burst for 2 bonus damage. Sneak + right-click: Absorption for 6 seconds and Regeneration I for 5 seconds (30-second cooldown). Projects a sky beacon that reveals the holder's location. |
 | **Mjolnir** | Wind Burst II. On hit: real lightning plus four visual lightning strikes (15-second cooldown). Sneak + right-click air while looking upward: launch upward with repeated spiraling lightning (90-second cooldown); blocked for 5 seconds after taking PvP damage. |
 | **Storm Shuriken** | Right-click: three-shuriken burst (2.5-second cooldown). Sneak + right-click the top of a block: radial burst and knockback (8-second cooldown). |
-| **Astral Crown** | While worn: Night Vision and Water Breathing. |
-| **Astral Chestplate** | While worn: Resistance I and +2 maximum health. |
+| **Astral Crown** | While worn: Night Vision, 50% shorter Poison, Wither, Slowness, Weakness and Darkness, and 15% extra melee/projectile damage to glowing targets or targets below half health. |
+| **Astral Chestplate** | While worn: Resistance I, +2 maximum hearts, and 50% knockback resistance. |
 | **Astral Excavator** | Efficiency V; mines a 3×3 plane based on the block face hit. Sneak + right-click: Haste 100 for 10 seconds (60-second cooldown). Durability is 9× a Netherite pickaxe. |
-| **Astral Greaves** | While worn: Speed I and Jump Boost I. |
-| **Astral Striders** | While worn: Speed I and Dolphin's Grace. While sneaking and falling: Slow Falling II, ending when sneak is released or the player lands. |
+| **Astral Greaves** | While worn: Speed II, one-block steps (with the normal 0.6 base step height), and 10% faster attacks. |
+| **Astral Striders** | While worn: Dolphin's Grace and fall-damage immunity. While sneaking and falling: Slow Falling II, ending when sneak is released or the player lands. |
 | **Full Astral armor set** | Regeneration and Fire Resistance. |
+
+Armor bonuses and effects are configured under `item-stats.items` and `effects`.
+Health bonuses are in health points (2 points per heart), and the step-height
+bonus is added to the player's base step height. Damage and debuff bonuses are
+fractions: `0.15` means 15%. On upgrading an existing configuration, the old
+default chest health bonus and leggings Speed amplifier migrate to the new
+defaults; other custom values remain unchanged. The old helmet water-breathing,
+leggings jump-boost and boots speed settings are no longer used.
 
 ## Configuration and resource pack
 

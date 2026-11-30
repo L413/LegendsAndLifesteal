@@ -74,6 +74,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private LegendarySettingsMenu legendarySettingsMenu;
     private StashManager stashManager;
     private ServerEvents serverEvents;
+    private AstralArmorManager astralArmor;
     private final Map<UUID, BossBar> activeBossBars = new HashMap<>();
     private final Map<String, OfflineBeacon> offlineBeacons = new HashMap<>();
     private final Set<String> trackedGlowEntries = new HashSet<>();
@@ -95,6 +96,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         this.legendarySettingsMenu = new LegendarySettingsMenu(this);
         this.stashManager = new StashManager(this);
         this.serverEvents = new ServerEvents(this, lifestealManager);
+        this.astralArmor = new AstralArmorManager(this);
         loadOfflineBeacons();
         this.lifestealManager.registerHeartRecipe();
 
@@ -102,6 +104,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(new LegendaryStorageListener(this), this);
         Bukkit.getPluginManager().registerEvents(this.stashManager, this);
         Bukkit.getPluginManager().registerEvents(this.serverEvents, this);
+        Bukkit.getPluginManager().registerEvents(this.astralArmor, this);
         Bukkit.getPluginManager().registerEvents(this.lifestealManager, this);
         Bukkit.getPluginManager().registerEvents(this.legendarySettingsMenu, this);
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -113,6 +116,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Bukkit.getScheduler().runTaskTimer(this, this::updateBeaconsAndProximity, 20L, 10L);
         Bukkit.getScheduler().runTaskTimer(this, this::applyLegendaryOverloadPenalty, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, this::applyHeldAndArmorEffects, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(this, this.astralArmor::tick, 1L, 1L);
 
         // Scoreboard refresh loop (every 40 ticks / 2s): updates rounded coordinates sidebar
         Bukkit.getScheduler().runTaskTimer(this, this::updateScoreboards, 20L, 40L);
@@ -122,6 +126,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (astralArmor != null) {
+            astralArmor.shutdown();
+        }
         if (serverEvents != null) {
             serverEvents.shutdown();
         }
@@ -310,6 +317,18 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                 // Unversioned configurations used full-heart values.
                 getConfig().set(heartUnitsVersionPath, 1);
             }
+            String armorVersionPath = "legendary.armor-balance-version";
+            if (!getConfig().contains(armorVersionPath, true)) {
+                String healthPath = "item-stats.items.astral_chestplate.max-health-bonus";
+                if (getConfig().contains(healthPath, true) && getConfig().getDouble(healthPath) == 2.0) {
+                    getConfig().set(healthPath, 4.0);
+                }
+                String speedPath = "effects.astral_leggings.speed.amplifier";
+                if (getConfig().contains(speedPath, true) && getConfig().getInt(speedPath) == 0) {
+                    getConfig().set(speedPath, 1);
+                }
+                getConfig().set(armorVersionPath, 1);
+            }
             getConfig().setDefaults(defaults);
             getConfig().options().copyDefaults(true);
             saveConfig();
@@ -319,12 +338,14 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     }
 
     public void reloadPluginConfiguration() {
+        astralArmor.clearEffects();
         reloadConfig();
         configWarnings.clear();
         mergePackagedConfigDefaults();
         registry.reloadRecipes();
         lifestealManager.registerHeartRecipe();
         refreshAllLoadedLegendaryItems();
+        astralArmor.tick();
     }
 
     private void refreshAllLoadedLegendaryItems() {
@@ -434,7 +455,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         player.addPotionEffect(new PotionEffect(type, duration, amplifier, true, false, true));
     }
 
-    private void warnConfigOnce(String path, String message) {
+    void warnConfigOnce(String path, String message) {
         if (configWarnings.add(path)) {
             getLogger().warning("Invalid configuration at '" + path + "': " + message);
         }
@@ -1200,7 +1221,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         for (Player player : Bukkit.getOnlinePlayers()) {
             applyHeldWeaponEffects(player, player.getInventory().getItemInMainHand());
             applyHeldWeaponEffects(player, player.getInventory().getItemInOffHand());
-            applyAstralArmorEffects(player);
         }
     }
 
@@ -1213,44 +1233,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         switch (id) {
             case "astral_sovereign" -> applyConfiguredEffects(player, "effects.astral_sovereign");
             default -> {
-            }
-        }
-    }
-
-    private void applyAstralArmorEffects(Player player) {
-        String helmetId = getLegendaryId(player.getInventory().getHelmet());
-        String chestplateId = getLegendaryId(player.getInventory().getChestplate());
-        String leggingsId = getLegendaryId(player.getInventory().getLeggings());
-        String bootsId = getLegendaryId(player.getInventory().getBoots());
-
-        if ("astral_helmet".equals(helmetId)) {
-            applyConfiguredEffects(player, "effects.astral_helmet");
-        }
-        if ("astral_chestplate".equals(chestplateId)) {
-            applyConfiguredEffects(player, "effects.astral_chestplate");
-        }
-        if ("astral_leggings".equals(leggingsId)) {
-            applyConfiguredEffects(player, "effects.astral_leggings");
-        }
-        if ("astral_boots".equals(bootsId)) {
-            applyConfiguredEffects(player, "effects.astral_boots.passive");
-        }
-
-        if ("astral_helmet".equals(helmetId)
-                && "astral_chestplate".equals(chestplateId)
-                && "astral_leggings".equals(leggingsId)
-                && "astral_boots".equals(bootsId)) {
-            applyConfiguredEffects(player, "effects.astral_set");
-            if (player.isSprinting()) {
-                player.getWorld().spawnParticle(
-                        Particle.DUST,
-                        player.getLocation().add(0.0, 0.1, 0.0),
-                        2,
-                        0.15,
-                        0.05,
-                        0.15,
-                        new Particle.DustOptions(getLegendaryColor("astral_helmet"), 1.0f)
-                );
             }
         }
     }

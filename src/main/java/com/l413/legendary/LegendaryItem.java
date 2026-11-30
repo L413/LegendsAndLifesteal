@@ -33,8 +33,7 @@ public record LegendaryItem(
         double attackSpeed,
         List<Component> lore,
         Consumer<ShapedRecipe> recipeConfigurator,
-        EquipmentSlot equipmentSlot,
-        double maxHealthBonus
+        EquipmentSlot equipmentSlot
 ) {
     public LegendaryItem(
             String id,
@@ -46,7 +45,7 @@ public record LegendaryItem(
             List<Component> lore,
             Consumer<ShapedRecipe> recipeConfigurator
     ) {
-        this(id, displayName, baseMaterial, resourceModelKey, attackDamage, attackSpeed, lore, recipeConfigurator, null, 0.0);
+        this(id, displayName, baseMaterial, resourceModelKey, attackDamage, attackSpeed, lore, recipeConfigurator, null);
     }
 
     public ItemStack createItemStack(LegendaryPlugin plugin) {
@@ -54,29 +53,12 @@ public record LegendaryItem(
         ItemMeta meta = item.getItemMeta();
         double configuredDamage = plugin.getConfig().getDouble("item-stats.items." + id + ".attack-damage", attackDamage);
         double configuredSpeed = plugin.getConfig().getDouble("item-stats.items." + id + ".attack-speed", attackSpeed);
-        double configuredHealthBonus = plugin.getConfig().getDouble(
-                "item-stats.items." + id + ".max-health-bonus",
-                maxHealthBonus
-        );
 
         meta.displayName(Component.text(displayName, NamedTextColor.GOLD)
                 .decoration(TextDecoration.ITALIC, false)
                 .decoration(TextDecoration.BOLD, true));
-        List<Component> itemLore = new ArrayList<>(lore);
         Map<Enchantment, Integer> requiredEnchantments = requiredEnchantments(plugin);
-        if (requiredEnchantments.isEmpty()) {
-            itemLore.add(Component.text("Cannot be enchanted.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
-        } else {
-            String enchantmentLore = requiredEnchantments.entrySet().stream()
-                    .map(entry -> entry.getKey().getKey().getKey().replace('_', ' ') + " " + entry.getValue())
-                    .collect(Collectors.joining(", "));
-            itemLore.add(Component.text("Fixed enchantment(s): " + enchantmentLore + ". No other enchants allowed.", NamedTextColor.GRAY)
-                    .decoration(TextDecoration.ITALIC, false));
-        }
-        int repairPercent = (int) Math.round(plugin.getConfig().getDouble("item-stats.heart-repair-fraction", 0.33) * 100.0);
-        itemLore.add(Component.text("Repair with a Heart of Life in an anvil (+" + repairPercent + "% max durability).", NamedTextColor.GOLD)
-                .decoration(TextDecoration.ITALIC, false));
-        meta.lore(itemLore);
+        meta.lore(configuredLore(plugin, requiredEnchantments));
         for (Enchantment enchantment : meta.getEnchants().keySet()) {
             meta.removeEnchant(enchantment);
         }
@@ -95,10 +77,6 @@ public record LegendaryItem(
                     new AttributeModifier(dmgKey, configuredDamage - 1.0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND));
             meta.addAttributeModifier(Attribute.ATTACK_SPEED,
                     new AttributeModifier(spdKey, configuredSpeed - 4.0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND));
-        } else if (configuredHealthBonus != 0.0) {
-            NamespacedKey healthKey = new NamespacedKey(plugin, id + "_max_health");
-            meta.addAttributeModifier(Attribute.MAX_HEALTH,
-                    new AttributeModifier(healthKey, configuredHealthBonus, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.CHEST));
         }
         item.setItemMeta(meta);
         int baseDurability = baseMaterial.getMaxDurability();
@@ -145,6 +123,9 @@ public record LegendaryItem(
 
         ItemMeta meta = item.getItemMeta();
         Map<Enchantment, Integer> enchantments = requiredEnchantments(plugin);
+        if (equipmentSlot != null) {
+            meta.lore(configuredLore(plugin, enchantments));
+        }
         for (Enchantment existing : new ArrayList<>(meta.getEnchants().keySet())) {
             meta.removeEnchant(existing);
         }
@@ -170,26 +151,17 @@ public record LegendaryItem(
                     AttributeModifier.Operation.ADD_NUMBER,
                     EquipmentSlotGroup.MAINHAND
             ));
-        } else {
-            double healthBonus = plugin.getConfig().getDouble(
-                    "item-stats.items." + id + ".max-health-bonus",
-                    maxHealthBonus
-            );
-            if (healthBonus != 0.0) {
-                meta.addAttributeModifier(Attribute.MAX_HEALTH, new AttributeModifier(
-                        new NamespacedKey(plugin, id + "_max_health"),
-                        healthBonus,
-                        AttributeModifier.Operation.ADD_NUMBER,
-                        EquipmentSlotGroup.CHEST
-                ));
-            }
         }
         item.setItemMeta(meta);
+        if (equipmentSlot != null && !meta.hasAttributeModifiers()) {
+            item.resetData(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        }
 
         int baseDurability = baseMaterial.getMaxDurability();
         if (baseDurability <= 0) {
             baseDurability = Material.NETHERITE_SWORD.getMaxDurability();
         }
+
         double fallbackMultiplier = id.equals("astral_excavator") ? 9.0 : 1.1;
         double multiplier = plugin.getConfig().getDouble(
                 "item-stats.durability-multipliers." + id,
@@ -202,6 +174,23 @@ public record LegendaryItem(
         int currentDamage = item.getDataOrDefault(DataComponentTypes.DAMAGE, 0);
         item.setData(DataComponentTypes.MAX_DAMAGE, maximumDamage);
         item.setData(DataComponentTypes.DAMAGE, Math.min(currentDamage, maximumDamage - 1));
+    }
+
+    private List<Component> configuredLore(LegendaryPlugin plugin, Map<Enchantment, Integer> enchantments) {
+        List<Component> itemLore = new ArrayList<>(lore);
+        if (enchantments.isEmpty()) {
+            itemLore.add(Component.text("Cannot be enchanted.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+        } else {
+            String enchantmentLore = enchantments.entrySet().stream()
+                    .map(entry -> entry.getKey().getKey().getKey().replace('_', ' ') + " " + entry.getValue())
+                    .collect(Collectors.joining(", "));
+            itemLore.add(Component.text("Fixed enchantment(s): " + enchantmentLore + ". No other enchants allowed.", NamedTextColor.GRAY)
+                    .decoration(TextDecoration.ITALIC, false));
+        }
+        int repairPercent = (int) Math.round(plugin.getConfig().getDouble("item-stats.heart-repair-fraction", 0.33) * 100.0);
+        itemLore.add(Component.text("Repair with a Heart of Life in an anvil (+" + repairPercent + "% max durability).", NamedTextColor.GOLD)
+                .decoration(TextDecoration.ITALIC, false));
+        return itemLore;
     }
 
     private void removeConfiguredModifier(ItemMeta meta, Attribute attribute, LegendaryPlugin plugin, String modifierName) {

@@ -2,6 +2,7 @@ crafted:
   astral_sovereign: false
 
 legendary:
+  armor-balance-version: 1
   logout-behavior: beacon
   tracker-coordinate-rounding: 250
   tracker-show-dimension: true
@@ -143,7 +144,17 @@ item-stats:
       attack-damage: 7.0
       attack-speed: 1.2
     astral_chestplate:
-      max-health-bonus: 2.0
+      # Health is measured in health points: 4 points = 2 hearts.
+      max-health-bonus: 4.0
+      knockback-resistance-bonus: 0.5
+    astral_leggings:
+      step-height-bonus: 0.4
+      attack-speed-bonus: 0.1
+    astral_helmet:
+      debuff-duration-reduction: 0.5
+      damage-bonus: 0.15
+    astral_boots:
+      fall-damage-immunity: true
   enchantments:
     astral_excavator:
       efficiency: 5
@@ -158,16 +169,13 @@ effects:
     night-vision: {type: NIGHT_VISION, amplifier: 0, duration-ticks: 260}
   astral_helmet:
     night-vision: {type: NIGHT_VISION, amplifier: 0, duration-ticks: 260}
-    water-breathing: {type: WATER_BREATHING, amplifier: 0, duration-ticks: 45}
   astral_chestplate:
     resistance: {type: RESISTANCE, amplifier: 0, duration-ticks: 45}
   astral_leggings:
-    speed: {type: SPEED, amplifier: 0, duration-ticks: 45}
-    jump-boost: {type: JUMP_BOOST, amplifier: 0, duration-ticks: 45}
+    speed: {type: SPEED, amplifier: 1, duration-ticks: 45}
   astral_boots:
     passive:
       dolphins-grace: {type: DOLPHINS_GRACE, amplifier: 0, duration-ticks: 45}
-      speed: {type: SPEED, amplifier: 0, duration-ticks: 45}
     slow-falling: {type: SLOW_FALLING, amplifier: 1, duration-ticks: 100}
   astral_set:
     regeneration: {type: REGENERATION, amplifier: 0, duration-ticks: 30}
