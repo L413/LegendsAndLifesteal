@@ -117,6 +117,10 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
             sender.sendMessage(Component.text("Only players can use this command.", NamedTextColor.RED));
             return true;
         }
+        if (command.getName().equalsIgnoreCase("stash") && plugin.getServerEvents().isStashLocked()) {
+            player.sendMessage(Component.text("/stash is disabled during the Blood Moon; use /unstash to retrieve a stash.", NamedTextColor.RED));
+            return true;
+        }
         if (command.getName().equalsIgnoreCase("unstash")
                 || (args.length > 0 && args[0].equalsIgnoreCase("claim"))) {
             claimStash(player);
@@ -310,6 +314,10 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
     }
 
     private void beginStash(Player player) {
+        if (plugin.getServerEvents().isStashLocked()) {
+            player.sendMessage(Component.text("Stashing is disabled during the Blood Moon.", NamedTextColor.RED));
+            return;
+        }
         ItemStack legendary = findLegendary(player);
         String id = plugin.getLegendaryId(legendary);
         if (id == null) {
@@ -366,6 +374,10 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
     }
 
     private void completeStash(Player player, String id) {
+        if (plugin.getServerEvents().isStashLocked()) {
+            player.sendMessage(Component.text("Stash cancelled because the Blood Moon has risen.", NamedTextColor.RED));
+            return;
+        }
         if (!player.isOnline() || stashes.containsKey(player.getUniqueId())) {
             return;
         }

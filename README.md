@@ -44,7 +44,8 @@ durability.
 
 ## Commands
 
-All commands below are operator-only except `/extract`, which is available to
+All commands below are operator-only except event commands (which require
+`legendary.admin`, granted to operators by default) and `/extract`, which is available to
 players when `lifesteal.extract-enabled` is true. Settings menus require an
 operator and an in-game player. `/legendary destroyall` can also be run from
 console.
@@ -59,6 +60,8 @@ console.
 | `/legendary give <item_id>` | Claim and give yourself an unclaimed legendary item. |
 | `/legendary destroyall` | Remove all legendary items and release their one-of-one claims. |
 | `/legendary reload` | Reload `config.yml`, merge missing defaults, and rebuild recipes. |
+| `/legendary event bloodmoon [start\|stop]` | Start or stop a Blood Moon; omitting the action starts it. |
+| `/legendary event supplydrop [start\|stop]` | Start or stop a Supply Drop; omitting the action starts it. |
 
 Item IDs accepted by `/legendary give`:
 `astral_sovereign`, `mjolnir`, `storm_shuriken`, `astral_helmet`,
@@ -68,6 +71,22 @@ Set `lifesteal.extract-enabled: true` in `config.yml` to allow player heart
 extraction; set it to `false` to disable `/extract`. Apply the change with
 `/legendary reload`. Set `lifesteal.extract-cost-hearts` to configure the
 number of full hearts charged for each extracted item.
+
+## Server events
+
+The `events` section of `config.yml` controls Blood Moon duration, stash locking,
+holder glow, red sky particles, and bonus hearts stolen on PvP kills. The bonus
+is limited by the victim's available hearts; each full heart lost becomes a
+physical Heart of Life for the killer. Legendary holders already glow normally,
+independently of the Blood Moon glow option. The Overworld gamerules are restored
+and its storm is cleared when the event ends or the plugin is disabled. When
+stash locking is enabled, `/stash` is blocked but `/unstash` remains available.
+
+Supply Drops use the configured world, center, radius, unlock delay, and list of
+single-entry material-to-amount loot mappings. `physical-hearts` creates individual Heart of
+Life items. The drop is removed when emptied or ten minutes after unlocking;
+any remaining contents are dropped on the ground on expiry or when stopped.
+Active events do not persist across plugin restarts.
 
 ## Crafting recipes
 

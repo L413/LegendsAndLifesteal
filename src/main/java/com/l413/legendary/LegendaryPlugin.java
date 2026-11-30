@@ -73,6 +73,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private LifestealManager lifestealManager;
     private LegendarySettingsMenu legendarySettingsMenu;
     private StashManager stashManager;
+    private ServerEvents serverEvents;
     private final Map<UUID, BossBar> activeBossBars = new HashMap<>();
     private final Map<String, OfflineBeacon> offlineBeacons = new HashMap<>();
     private final Set<String> trackedGlowEntries = new HashSet<>();
@@ -93,12 +94,14 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         this.lifestealManager = new LifestealManager(this);
         this.legendarySettingsMenu = new LegendarySettingsMenu(this);
         this.stashManager = new StashManager(this);
+        this.serverEvents = new ServerEvents(this, lifestealManager);
         loadOfflineBeacons();
         this.lifestealManager.registerHeartRecipe();
 
         Bukkit.getPluginManager().registerEvents(new LegendaryListener(this), this);
         Bukkit.getPluginManager().registerEvents(new LegendaryStorageListener(this), this);
         Bukkit.getPluginManager().registerEvents(this.stashManager, this);
+        Bukkit.getPluginManager().registerEvents(this.serverEvents, this);
         Bukkit.getPluginManager().registerEvents(this.lifestealManager, this);
         Bukkit.getPluginManager().registerEvents(this.legendarySettingsMenu, this);
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -119,6 +122,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (serverEvents != null) {
+            serverEvents.shutdown();
+        }
         if (stashManager != null) {
             stashManager.shutdown();
         }
@@ -223,13 +229,21 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         this.registerCommand("legendary", new BasicCommand() {
             @Override
             public void execute(CommandSourceStack source, String[] args) {
+                if (args.length > 0 && args[0].equalsIgnoreCase("event")) {
+                    if (!source.getSender().hasPermission("legendary.admin")) {
+                        source.getSender().sendMessage(Component.text("You do not have permission to manage events.", NamedTextColor.RED));
+                    } else {
+                        serverEvents.command(source.getSender(), args);
+                    }
+                    return;
+                }
                 if (!source.getSender().isOp()) {
                     source.getSender().sendMessage(Component.text("You must be an operator to use this command.", NamedTextColor.RED));
                     return;
                 }
                 if (args.length == 0) {
                     source.getSender().sendMessage(Component.text(
-                            "Usage: /legendary <give|destroyall|settings|reload>",
+                            "Usage: /legendary <give|destroyall|settings|reload|event>",
                             NamedTextColor.YELLOW
                     ));
                     return;
@@ -258,7 +272,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                         ));
                     }
                     default -> source.getSender().sendMessage(Component.text(
-                            "Usage: /legendary <give|destroyall|settings|reload>",
+                            "Usage: /legendary <give|destroyall|settings|reload|event>",
                             NamedTextColor.YELLOW
                     ));
                 }
@@ -267,7 +281,16 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             @Override
             public Collection<String> suggest(CommandSourceStack source, String[] args) {
                 if (args.length <= 1) {
-                    return List.of("give", "destroyall", "settings", "reload");
+                    if (!source.getSender().isOp()) {
+                        return source.getSender().hasPermission("legendary.admin") ? List.of("event") : List.of();
+                    }
+                    return List.of("give", "destroyall", "settings", "reload", "event");
+                }
+                if ("event".equalsIgnoreCase(args[0]) && source.getSender().hasPermission("legendary.admin")) {
+                    if (args.length == 2) return List.of("bloodmoon", "supplydrop");
+                    if (args.length == 3 && (args[1].equalsIgnoreCase("bloodmoon") || args[1].equalsIgnoreCase("supplydrop"))) {
+                        return List.of("start", "stop");
+                    }
                 }
                 if (args.length == 2 && "give".equalsIgnoreCase(args[0])) {
                     return registry.getAll().stream().map(LegendaryItem::id).toList();
@@ -765,7 +788,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                             .replace("Stashed - ", "")
                             .replace(" (", " ")
                             .replace(" left)", "");
-                    line += " §8| §6" + stashStatus;
+                    line += " §8| §6" + (serverEvents.isBloodMoonActive() ? "Stashed " : "") + stashStatus;
+                } else if (serverEvents.isBloodMoonActive()) {
+                    line += " §8| §cBlood Moon (Tracker Jammed)";
                 } else {
                     int approxX = roundCoord(target.location().getBlockX());
                     int approxZ = roundCoord(target.location().getBlockZ());
@@ -988,7 +1013,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private Set<String> getLegendaryIdsInInventory(Player player) {
+    Set<String> getLegendaryIdsInInventory(Player player) {
         Set<String> ids = new java.util.LinkedHashSet<>();
         for (ItemStack stack : player.getInventory().getContents()) {
             String id = getLegendaryId(stack);
@@ -1413,6 +1438,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     public StashManager getStashManager() {
         return stashManager;
+    }
+
+    ServerEvents getServerEvents() {
+        return serverEvents;
     }
 
     public LegendaryRegistry getRegistry() {

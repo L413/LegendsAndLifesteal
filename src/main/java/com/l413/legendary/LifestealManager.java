@@ -268,7 +268,8 @@ public final class LifestealManager implements Listener {
         Player killer = victim.getKiller();
         if (killer != null && !killer.equals(victim)) {
             double previousHearts = getHeartCount(victim);
-            double newHearts = Math.max(getMinHearts(), previousHearts - 1.0);
+            int bonus = plugin.getServerEvents().bloodMoonBonusHearts();
+            double newHearts = Math.max(getMinHearts(), previousHearts - 1.0 - bonus);
             double lostHearts = previousHearts - newHearts;
             boolean lostHeart = lostHearts > 0.0;
             boolean reachedZero = previousHearts > getMinHearts() && newHearts <= 0.0;
@@ -280,7 +281,7 @@ public final class LifestealManager implements Listener {
                         NamedTextColor.RED
                 ));
             }
-            if (lostHearts >= 1.0) {
+            for (int i = 0; i < (int) Math.floor(lostHearts); i++) {
                 giveHeart(killer);
             }
             if (reachedZero) {

@@ -28,6 +28,26 @@ lifesteal:
   zero-hearts-ban-seconds: 86400
   players: {}
 
+events:
+  blood-moon:
+    duration-minutes: 30
+    lock-stash: true
+    glow-legendary-holders: true
+    red-sky-particles: true
+    bonus-heart-steal: 1
+  supply-drop:
+    world: world
+    center-x: 0
+    center-z: 0
+    radius: 250
+    unlock-delay-seconds: 300
+    loot:
+      - ECHO_SHARD: 3
+      - BREEZE_ROD: 2
+      - GOLDEN_APPLE: 4
+      - WIND_CHARGE: 16
+      - physical-hearts: 1
+
 # Recipe shapes are three rows of three slots. Spaces in a row are empty.
 # Every non-space character in shape must have a matching ingredient below.
 recipes:

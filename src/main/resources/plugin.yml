@@ -3,6 +3,10 @@ version: ${version}
 main: com.l413.legendary.LegendaryPlugin
 api-version: '26.3'
 authors: [l413]
+permissions:
+  legendary.admin:
+    description: Start and stop Legendary server events.
+    default: op
 commands:
   stash:
     description: Stash your Legendary item.
