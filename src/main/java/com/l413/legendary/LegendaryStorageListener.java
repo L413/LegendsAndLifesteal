@@ -493,7 +493,8 @@ public final class LegendaryStorageListener implements Listener {
     }
 
     private boolean isStorage(Inventory inventory) {
-        return STORAGE_TYPES.contains(inventory.getType()) || inventory.getHolder() instanceof Container;
+        return !(inventory.getHolder() instanceof PhysicalStashManager.StashHolder)
+                && (STORAGE_TYPES.contains(inventory.getType()) || inventory.getHolder() instanceof Container);
     }
 
     private boolean isLegendary(ItemStack stack) {

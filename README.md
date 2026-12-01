@@ -10,6 +10,14 @@ The tracker sidebar lists each crafted legendary item and its approximate
 location. Carried items show the holder; dropped items are marked `ground`.
 The proximity boss bar only appears when a tracked item is within range.
 
+Relic charms have their own persistent slot. Use `/charm` to equip, swap, or
+remove one, or right-click a charm to equip it directly. Warden's Heart adds
+two maximum hearts and reveals nearby sneaking opponents; Miner's Core grants
+Haste below Y=0 and additional armor toughness. Alchemist's Flask extends
+positive drink and splash potion effects, while Breeze Totem reduces projectile
+and explosion damage and enables a double jump on a 12-second cooldown. Their
+recipes can be configured under `recipes` in `config.yml`.
+
 The operator setting `/legendary settings` controls the carry rule:
 
 - **One armor + one tool:** one legendary armor item and one legendary
@@ -23,10 +31,10 @@ By default, carrying more than the allowed number applies Slowness XI,
 Blindness, and Nausea, and deals one heart of damage each second until the
 overload is resolved.
 
-Legendary items cannot be stored in bundles, shulker boxes, Ender Chests,
-containers, crafters, decorated pots, chiseled bookshelves, minecart
-inventories, item frames, or armor stands. Attempts to store them eject the
-item. Mobs and other non-player entities cannot pick them up. Dropped items
+Legendary items can be stored in an owner-bound Stash Chest, but not in bundles,
+shulker boxes, ordinary Ender Chests, other containers, crafters, decorated pots,
+chiseled bookshelves, minecart inventories, item frames, or armor stands.
+Attempts to store them elsewhere eject the item. Mobs and other non-player entities cannot pick them up. Dropped items
 are protected from damage, despawning, fire, lava, cactus, explosions, and the
 void; void-bound items are rescued to a safe location.
 
@@ -44,14 +52,17 @@ The old 33% default is upgraded; other configured repair fractions are preserved
 
 ## Commands
 
-All commands below are operator-only except event commands (which require
-`legendary.admin`, granted to operators by default) and `/extract`, which is available to
+All commands below are operator-only except `/charm`, `/stash`, `/unstash`, event commands (which require
+`legendary.admin`, granted to operators by default), and `/extract`, which is available to
 players when `lifesteal.extract-enabled` is true. Settings menus require an
 operator and an in-game player. `/legendary destroyall` can also be run from
 console.
 
 | Command | Description |
 |---|---|
+| `/charm` | Open the relic charm slot. |
+| `/stash` | Remotely open your placed Stash Chest when not combat-tagged or during a Blood Moon. |
+| `/unstash` | Claim an old-format stash, if one exists. |
 | `/lifesteal` or `/lifesteal settings` | Open Lifesteal settings. |
 | `/lifesteal give` | Give yourself a Heart of Life. The alias `/lifesteal giveheart` is also accepted. |
 | `/lifesteal set <player> <hearts\|reset>` | Set an online or previously seen player's maximum health in full hearts, or reset it to the configured starting value. `/lifesteal sethearts` is also accepted. |
@@ -72,15 +83,40 @@ extraction; set it to `false` to disable `/extract`. Apply the change with
 `/legendary reload`. Set `lifesteal.extract-cost-hearts` to configure the
 number of full hearts charged for each extracted item.
 
+## Physical Stash Chests
+
+Craft a Stash Chest with the `stash_chest` recipe. It binds to the crafter and
+only that player can place or open it. Each owner can have one valid chest;
+its 54 inventory slots are saved on the server. Breaking it outside a breach
+drops the bound chest item without dropping its contents, so another player can
+return it. Only a placed chest can be opened with `/stash`, which is blocked
+while combat-tagged or during a Blood Moon. The chest is protected from hoppers,
+pistons and explosions.
+
+Each Legendary has a cloak pool, initially `legendary.stash-cloak-minutes`
+(960 minutes by default). Its remaining pool is stored on the item. The pool
+decreases while it is in the stash, even if the chest is unplaced; while it
+has time remaining the tracker shows `Hidden (HH:MM:SS)`. At zero, the tracker
+shows the chest or carrier's exact coordinates when available. Carrying the
+Legendary openly recharges the pool at the same rate, up to its configured cap.
+An offline player receives any missed cloak-expiry notification on joining.
+
+A non-owner can consume a crafted Breach Key by right-clicking a placed Stash
+Chest. The coordinates are broadcast and the owner is alerted. During the
+three-minute countdown nobody can open, move or break the chest. At the end,
+the chest is destroyed and its contents spill at its location. Breaches and
+stash contents persist across restarts. Recipes are configurable under
+`recipes.stash_chest` and `recipes.breach_key`.
+
 ## Server events
 
-The `events` section of `config.yml` controls Blood Moon duration, stash locking,
+The `events` section of `config.yml` controls Blood Moon duration,
 holder glow, red sky particles, and bonus hearts stolen on PvP kills. The bonus
 is limited by the victim's available hearts; each full heart lost becomes a
 physical Heart of Life for the killer. Legendary holders already glow normally,
 independently of the Blood Moon glow option. The Overworld gamerules are restored
-and its storm is cleared when the event ends or the plugin is disabled. When
-stash locking is enabled, `/stash` is blocked but `/unstash` remains available.
+and its storm is cleared when the event ends or the plugin is disabled.
+During a Blood Moon `/stash` is blocked, but the owner may open the chest in person.
 During Blood Moon, online holders keep their glow but not their beacon beams;
 dropped items retain their beacon and glow. `bedrock-holder-particles` adds a
 particle marker for Bedrock viewers only, because Bedrock cannot render Java's
@@ -302,3 +338,13 @@ The custom Heart of Life model is `legendary:life_heart`. Replace
 `assets/legendary/textures/item/life_heart.png` in the resource pack with your
 own 16×16-or-larger PNG, then reload the pack. Item textures are in
 `LegendsAndLifestealPack/assets/legendary/textures/item/`.
+
+To rebuild `LegendsAndLifestealPack.zip` in the project root after editing the
+pack, run `powershell -File .\helpers\build_resource_pack.ps1`. The script
+replaces the ZIP only after the new archive has been created and checked.
+
+The four relic charms, Stash Chest item, and Breach Key currently use their
+vanilla item appearances. They do not yet have custom item model keys or model
+definitions, so adding PNGs alone will not change their appearance. The placed
+Stash Chest is an ordinary Ender Chest block; changing its vanilla block texture
+would affect every Ender Chest, not just Stash Chests.

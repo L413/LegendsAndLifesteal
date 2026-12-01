@@ -9,9 +9,12 @@ permissions:
     description: Start and stop Legendary server events.
     default: op
 commands:
+  charm:
+    description: Equip a relic charm.
+    usage: /charm
   stash:
-    description: Stash your Legendary item.
-    usage: /stash [claim]
+    description: Open your placed Stash Chest remotely.
+    usage: /stash
   unstash:
     description: Retrieve your stashed Legendary item.
     usage: /unstash

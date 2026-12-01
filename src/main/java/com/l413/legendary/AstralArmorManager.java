@@ -80,6 +80,9 @@ final class AstralArmorManager implements Listener {
                 AttributeModifier.Operation.MULTIPLY_SCALAR_1);
 
         Map<PotionEffectType, PotionEffect> desired = new HashMap<>();
+        if (player.getLocation().getY() < 0 && plugin.hasCharm(player, "miners_core")) {
+            mergeEffect(desired, new PotionEffect(PotionEffectType.HASTE, 45, 0, true, false, false));
+        }
         boolean sovereign = wearing(mainHand, "astral_sovereign") || wearing(offHand, "astral_sovereign");
         boolean excavator = wearing(mainHand, "astral_excavator") || wearing(offHand, "astral_excavator");
         if (sovereign) addConfiguredEffects(desired, "effects.astral_sovereign", Set.of(), false);

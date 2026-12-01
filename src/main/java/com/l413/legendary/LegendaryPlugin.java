@@ -73,8 +73,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private LifestealManager lifestealManager;
     private LegendarySettingsMenu legendarySettingsMenu;
     private StashManager stashManager;
+    private PhysicalStashManager physicalStashes;
     private ServerEvents serverEvents;
     private AstralArmorManager astralArmor;
+    private CharmManager charmManager;
     private LegendaryListener legendaryListener;
     private final Map<UUID, BossBar> activeBossBars = new HashMap<>();
     private final Map<String, OfflineBeacon> offlineBeacons = new HashMap<>();
@@ -97,7 +99,11 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         this.legendarySettingsMenu = new LegendarySettingsMenu(this);
         this.stashManager = new StashManager(this);
         this.serverEvents = new ServerEvents(this, lifestealManager);
+        this.physicalStashes = new PhysicalStashManager(this);
+        this.physicalStashes.registerRecipes();
         this.astralArmor = new AstralArmorManager(this);
+        this.charmManager = new CharmManager(this);
+        this.charmManager.registerRecipes();
         loadOfflineBeacons();
         this.lifestealManager.registerHeartRecipe();
 
@@ -105,8 +111,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this.legendaryListener, this);
         Bukkit.getPluginManager().registerEvents(new LegendaryStorageListener(this), this);
         Bukkit.getPluginManager().registerEvents(this.stashManager, this);
+        Bukkit.getPluginManager().registerEvents(this.physicalStashes, this);
         Bukkit.getPluginManager().registerEvents(this.serverEvents, this);
         Bukkit.getPluginManager().registerEvents(this.astralArmor, this);
+        Bukkit.getPluginManager().registerEvents(this.charmManager, this);
         Bukkit.getPluginManager().registerEvents(this.lifestealManager, this);
         Bukkit.getPluginManager().registerEvents(this.legendarySettingsMenu, this);
         Bukkit.getPluginManager().registerEvents(this, this);
@@ -118,15 +126,22 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Bukkit.getScheduler().runTaskTimer(this, this::updateBeaconsAndProximity, 20L, 10L);
         Bukkit.getScheduler().runTaskTimer(this, this::applyLegendaryOverloadPenalty, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, this.astralArmor::tick, 1L, 1L);
+        Bukkit.getScheduler().runTaskTimer(this, this.charmManager::tick, 1L, 20L);
 
-        // Scoreboard refresh loop (every 40 ticks / 2s): updates rounded coordinates sidebar
-        Bukkit.getScheduler().runTaskTimer(this, this::updateScoreboards, 20L, 40L);
+        // Refresh the tracker every second so the cloak countdown stays current.
+        Bukkit.getScheduler().runTaskTimer(this, this::updateScoreboards, 20L, 20L);
 
         getLogger().info("Legends and Lifesteal enabled with " + registry.getAll().size() + " legendary item(s).");
     }
 
     @Override
     public void onDisable() {
+        if (physicalStashes != null) {
+            physicalStashes.shutdown();
+        }
+        if (charmManager != null) {
+            charmManager.shutdown();
+        }
         if (legendaryListener != null) {
             legendaryListener.shutdown();
         }
@@ -162,9 +177,11 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     }
 
     private void registerCommands() {
+        if (getCommand("charm") != null) {
+            getCommand("charm").setExecutor(charmManager);
+        }
         if (getCommand("stash") != null) {
-            getCommand("stash").setExecutor(stashManager);
-            getCommand("stash").setTabCompleter(stashManager);
+            getCommand("stash").setExecutor(physicalStashes);
         }
         if (getCommand("unstash") != null) {
             getCommand("unstash").setExecutor(stashManager);
@@ -389,6 +406,8 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         mergePackagedConfigDefaults();
         registry.reloadRecipes();
         lifestealManager.registerHeartRecipe();
+        charmManager.registerRecipes();
+        physicalStashes.registerRecipes();
         refreshAllLoadedLegendaryItems();
         astralArmor.tick();
     }
@@ -681,14 +700,23 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         List<TrackedTarget> targets = new ArrayList<>();
         Set<String> resolvedIds = new HashSet<>();
 
+        for (PhysicalStashManager.Target target : physicalStashes.targets()) {
+            if (resolvedIds.add(target.id())) {
+                LegendaryItem def = registry.getById(target.id());
+                String name = def == null ? target.id() : def.displayName();
+                targets.add(new TrackedTarget(target.id(), name, target.location(), null, target.status()));
+            }
+        }
+
         // 1. Check online players carrying a legendary item
         for (Player player : Bukkit.getOnlinePlayers()) {
             Set<String> carriedIds = getLegendaryIdsInInventory(player);
             for (String id : carriedIds) {
                 LegendaryItem def = registry.getById(id);
                 String name = def != null ? def.displayName() : id;
-                targets.add(new TrackedTarget(id, name, player.getLocation(), player.getUniqueId(), player.getName()));
-                resolvedIds.add(id);
+                if (resolvedIds.add(id)) {
+                    targets.add(new TrackedTarget(id, name, player.getLocation(), player.getUniqueId(), player.getName()));
+                }
             }
         }
 
@@ -846,6 +874,11 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                 String line = icon + " §6" + compactTrackerName(item.displayName());
                 if (target == null) {
                     line += " §8| §7Unlocated";
+                } else if (target.statusLabel().startsWith("Hidden (")
+                        || target.statusLabel().startsWith("Stashed at ")
+                        || target.statusLabel().startsWith("Carried at ")
+                        || target.statusLabel().equals("Stash location unknown")) {
+                    line += " §8| §6" + target.statusLabel();
                 } else if (target.location() == null) {
                     String stashStatus = target.statusLabel()
                             .replace("Stashed - ", "")
@@ -873,6 +906,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
             player.setScoreboard(board);
         }
+    }
+
+    void refreshTracker() {
+        updateScoreboards();
     }
 
     private int roundCoord(int coord) {
@@ -1163,6 +1200,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                     destroyedIds.add(item.id());
                 }
             }
+            if (physicalStashes != null) {
+                physicalStashes.removeLegendaries(destroyedIds);
+            }
 
             for (Player player : Bukkit.getOnlinePlayers()) {
                 clearLegendaryItems(player.getInventory(), destroyedIds);
@@ -1288,6 +1328,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         return stack.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
     }
 
+    boolean hasCharm(Player player, String id) {
+        return charmManager != null && charmManager.hasCharm(player, id);
+    }
+
     public boolean isCrafted(String id) {
         return getConfig().getBoolean("crafted." + id, false);
     }
@@ -1362,6 +1406,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     }
 
     public boolean hasLegendaryItem(String id) {
+        if (physicalStashes != null && physicalStashes.containsLegendary(id)) {
+            return true;
+        }
         if (stashManager != null && stashManager.hasActiveStash(id)) {
             return true;
         }
