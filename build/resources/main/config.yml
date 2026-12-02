@@ -7,9 +7,7 @@ legendary:
   blood-moon-spawn-version: 1
   shuriken-ride-version: 1
   heart-repair-version: 1
-  logout-behavior: beacon
-  tracker-coordinate-rounding: 250
-  tracker-show-dimension: true
+  logout-behavior: inventory
   overload-rule: armor_tool
   stash-duration-hours: 16
   stash-cooldown-hours: 10
@@ -17,7 +15,6 @@ legendary:
   stash-min-hold-minutes: 15
   stash-warmup-seconds: 5
   stash-combat-tag-seconds: 20
-  offline-beacons: {}
 
 lifesteal:
   # Counts are full hearts: 10 = normal, 20 = double normal.
@@ -60,6 +57,48 @@ events:
 # Recipe shapes are three rows of three slots. Spaces in a row are empty.
 # Every non-space character in shape must have a matching ingredient below.
 recipes:
+  stash_chest:
+    enabled: true
+    shape: ["EDE", "DCD", "EDE"]
+    ingredients:
+      E: ECHO_SHARD
+      D: DIAMOND
+      C: ENDER_CHEST
+  breach_key:
+    enabled: true
+    shape: ["ENE", "NTN", "ENE"]
+    ingredients:
+      E: ECHO_SHARD
+      N: NETHERITE_INGOT
+      T: TRIPWIRE_HOOK
+  wardens_heart:
+    enabled: true
+    shape: ["ESE", "SDS", "ESE"]
+    ingredients:
+      E: ECHO_SHARD
+      S: SCULK_CATALYST
+      D: DIAMOND
+  miners_core:
+    enabled: true
+    shape: ["ADA", "DND", "ADA"]
+    ingredients:
+      A: ANCIENT_DEBRIS
+      D: DEEPSLATE_DIAMOND_ORE
+      N: NETHERITE_INGOT
+  alchemists_flask:
+    enabled: true
+    shape: ["GBG", "BSB", "GBG"]
+    ingredients:
+      G: GOLDEN_APPLE
+      B: BLAZE_ROD
+      S: BREWING_STAND
+  breeze_totem:
+    enabled: true
+    shape: ["RFR", "FWF", "RFR"]
+    ingredients:
+      R: BREEZE_ROD
+      F: FEATHER
+      W: WIND_CHARGE
   astral_sovereign:
     enabled: true
     shape: ["DHD", "NSN", "DED"]

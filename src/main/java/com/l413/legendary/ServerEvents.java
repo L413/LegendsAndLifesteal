@@ -194,7 +194,7 @@ final class ServerEvents implements Listener {
         moonEnd = System.currentTimeMillis() + moonDuration;
         moonBar = BossBar.bossBar(Component.text("Blood Moon", NamedTextColor.RED), 1f, BossBar.Color.RED, BossBar.Overlay.PROGRESS);
         Bukkit.getOnlinePlayers().forEach(p -> p.showBossBar(moonBar));
-        announce("The Blood Moon rises!", "The tracker is jammed.");
+        announce("The Blood Moon rises!", "Beware the darkness.");
         moonTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickMoon, 0L, 10L);
     }
 
@@ -270,7 +270,7 @@ final class ServerEvents implements Listener {
         moonWorld = null;
         moonBar = null;
         moonTask = null;
-        if (announce) announce("The Blood Moon has ended.", "The tracker is restored.");
+        if (announce) announce("The Blood Moon has ended.", "The night returns to normal.");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

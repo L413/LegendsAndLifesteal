@@ -97,7 +97,7 @@ public final class LegendaryStorageListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onStorageOpen(InventoryOpenEvent event) {
         Inventory inventory = event.getInventory();
-        if (!isStorage(inventory)) {
+        if (!isStorage(inventory) || inventory.getHolder() instanceof PhysicalStashManager.StashHolder) {
             return;
         }
         List<ItemStack> ejected = new ArrayList<>();
@@ -493,8 +493,7 @@ public final class LegendaryStorageListener implements Listener {
     }
 
     private boolean isStorage(Inventory inventory) {
-        return !(inventory.getHolder() instanceof PhysicalStashManager.StashHolder)
-                && (STORAGE_TYPES.contains(inventory.getType()) || inventory.getHolder() instanceof Container);
+        return STORAGE_TYPES.contains(inventory.getType()) || inventory.getHolder() instanceof Container;
     }
 
     private boolean isLegendary(ItemStack stack) {
@@ -627,6 +626,10 @@ public final class LegendaryStorageListener implements Listener {
     }
 
     private Location getStorageLocation(Player player, Inventory inventory) {
+        if (inventory.getHolder() instanceof PhysicalStashManager.StashHolder) {
+            lastContainerLocations.remove(player.getUniqueId());
+            return player.getLocation();
+        }
         Location location = inventory.getLocation();
         if (location == null) {
             location = lastContainerLocations.remove(player.getUniqueId());

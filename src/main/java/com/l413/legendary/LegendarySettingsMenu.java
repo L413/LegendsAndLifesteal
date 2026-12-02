@@ -19,15 +19,14 @@ import java.util.UUID;
 
 public final class LegendarySettingsMenu implements Listener {
     private static final String CONFIG_ROOT = "legendary.";
-    private static final List<String> LOGOUT_BEHAVIORS = List.of("beacon", "drop", "inventory");
+    private static final List<String> LOGOUT_BEHAVIORS = List.of("inventory", "drop");
 
     private final LegendaryPlugin plugin;
     private final Map<UUID, Inventory> openMenus = new java.util.HashMap<>();
 
     public LegendarySettingsMenu(LegendaryPlugin plugin) {
         this.plugin = plugin;
-        plugin.getConfig().addDefault(CONFIG_ROOT + "logout-behavior", "beacon");
-        plugin.getConfig().addDefault(CONFIG_ROOT + "tracker-coordinate-rounding", 250);
+        plugin.getConfig().addDefault(CONFIG_ROOT + "logout-behavior", "inventory");
         plugin.getConfig().addDefault(CONFIG_ROOT + "overload-rule", "armor_tool");
         plugin.saveConfig();
     }
@@ -57,8 +56,6 @@ public final class LegendarySettingsMenu implements Listener {
 
         switch (event.getRawSlot()) {
             case 11 -> cycleLogoutBehavior();
-            case 14 -> setCoordinateRounding(getCoordinateRounding() - 50);
-            case 16 -> setCoordinateRounding(getCoordinateRounding() + 50);
             case 20 -> cycleOverloadRule();
             default -> {
                 return;
@@ -78,18 +75,14 @@ public final class LegendarySettingsMenu implements Listener {
     private void updateMenu(Inventory menu) {
         menu.clear();
         menu.setItem(11, menuItem(
-                Material.BEACON,
+                Material.CHEST,
                 "Logout behavior: " + getLogoutBehavior(),
                 switch (getLogoutBehavior()) {
                     case "drop" -> "Drop legendary items at the logout location.";
-                    case "inventory" -> "Keep items in inventory without an offline beacon.";
-                    default -> "Keep items; leave a beacon at logout, without tracking them.";
+                    default -> "Keep items in inventory while offline.";
                 },
                 "Click to cycle behavior"
         ));
-        menu.setItem(14, menuItem(Material.RED_DYE, "Decrease coordinate rounding", "Reduce by 50 blocks"));
-        menu.setItem(15, menuItem(Material.MAP, "Tracker rounding: " + getCoordinateRounding() + " blocks", "Approximate coordinates"));
-        menu.setItem(16, menuItem(Material.LIME_DYE, "Increase coordinate rounding", "Increase by 50 blocks"));
         menu.setItem(20, menuItem(
                 Material.IRON_CHESTPLATE,
                 "Carry rule: " + (getOverloadRule().equals("armor_tool") ? "one armor + one tool" : "one overall"),
@@ -112,23 +105,13 @@ public final class LegendarySettingsMenu implements Listener {
     }
 
     private String getLogoutBehavior() {
-        String behavior = plugin.getConfig().getString(CONFIG_ROOT + "logout-behavior", "beacon");
-        return LOGOUT_BEHAVIORS.contains(behavior) ? behavior : "beacon";
+        String behavior = plugin.getConfig().getString(CONFIG_ROOT + "logout-behavior", "inventory");
+        return LOGOUT_BEHAVIORS.contains(behavior) ? behavior : "inventory";
     }
 
     private void cycleLogoutBehavior() {
         int current = LOGOUT_BEHAVIORS.indexOf(getLogoutBehavior());
         plugin.getConfig().set(CONFIG_ROOT + "logout-behavior", LOGOUT_BEHAVIORS.get((current + 1) % LOGOUT_BEHAVIORS.size()));
-        plugin.saveConfig();
-    }
-
-    private int getCoordinateRounding() {
-        int configured = plugin.getConfig().getInt(CONFIG_ROOT + "tracker-coordinate-rounding", 250);
-        return Math.max(50, Math.min(1000, configured));
-    }
-
-    private void setCoordinateRounding(int value) {
-        plugin.getConfig().set(CONFIG_ROOT + "tracker-coordinate-rounding", Math.max(50, Math.min(1000, value)));
         plugin.saveConfig();
     }
 

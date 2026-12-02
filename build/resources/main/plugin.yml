@@ -1,5 +1,5 @@
 name: "LegendsAndLifesteal"
-version: 2.6.3
+version: 3.0.0
 main: com.l413.legendary.LegendaryPlugin
 api-version: '26.3'
 authors: [l413]
@@ -9,9 +9,15 @@ permissions:
     description: Start and stop Legendary server events.
     default: op
 commands:
+  tracker:
+    description: See who holds each Legendary.
+    usage: /tracker
+  charm:
+    description: Equip a relic charm.
+    usage: /charm
   stash:
-    description: Stash your Legendary item.
-    usage: /stash [claim]
+    description: Open your placed Stash Chest remotely.
+    usage: /stash
   unstash:
     description: Retrieve your stashed Legendary item.
     usage: /unstash

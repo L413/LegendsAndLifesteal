@@ -6,9 +6,9 @@ The optional resource pack is needed for the custom item textures and models.
 
 ## Legendary collection
 
-The tracker sidebar lists each crafted legendary item and its approximate
-location. Carried items show the holder; dropped items are marked `ground`.
-The proximity boss bar only appears when a tracked item is within range.
+Use `/tracker` to open a read-only grid of all Legendary items. Hover over an
+item to see its current holder, whether it is on the ground, or its last known
+owner when current possession cannot be confirmed. No coordinates are shown.
 
 Relic charms have their own persistent slot. Use `/charm` to equip, swap, or
 remove one, or right-click a charm to equip it directly. Warden's Heart adds
@@ -31,17 +31,16 @@ By default, carrying more than the allowed number applies Slowness XI,
 Blindness, and Nausea, and deals one heart of damage each second until the
 overload is resolved.
 
-Legendary items can be stored in an owner-bound Stash Chest, but not in bundles,
-shulker boxes, ordinary Ender Chests, other containers, crafters, decorated pots,
+Legendary items cannot be stored in Stash Chests, bundles,
+shulker boxes, Ender Chests, other containers, crafters, decorated pots,
 chiseled bookshelves, minecart inventories, item frames, or armor stands.
 Attempts to store them elsewhere eject the item. Mobs and other non-player entities cannot pick them up. Dropped items
 are protected from damage, despawning, fire, lava, cactus, explosions, and the
 void; void-bound items are rescued to a safe location.
 
-The settings menu also controls logout behavior and tracker coordinate
-rounding. With `beacon` logout behavior, the player keeps the items, a
-stationary beam remains at the logout location, and item location tracking
-pauses until that player rejoins.
+The settings menu also controls whether Legendary items remain in a player's
+inventory or drop when they log out. Existing `beacon` settings keep the items
+without producing a beam.
 
 All legendary gear has durability and cannot receive extra enchantments. The
 Astral Excavator has Efficiency V and nine times Netherite pickaxe durability;
@@ -52,7 +51,7 @@ The old 33% default is upgraded; other configured repair fractions are preserved
 
 ## Commands
 
-All commands below are operator-only except `/charm`, `/stash`, `/unstash`, event commands (which require
+All commands below are operator-only except `/tracker`, `/charm`, `/stash`, `/unstash`, event commands (which require
 `legendary.admin`, granted to operators by default), and `/extract`, which is available to
 players when `lifesteal.extract-enabled` is true. Settings menus require an
 operator and an in-game player. `/legendary destroyall` can also be run from
@@ -60,6 +59,7 @@ console.
 
 | Command | Description |
 |---|---|
+| `/tracker` | Show the Legendary holder grid. |
 | `/charm` | Open the relic charm slot. |
 | `/stash` | Remotely open your placed Stash Chest when not combat-tagged or during a Blood Moon. |
 | `/unstash` | Claim an old-format stash, if one exists. |
@@ -67,7 +67,7 @@ console.
 | `/lifesteal give` | Give yourself a Heart of Life. The alias `/lifesteal giveheart` is also accepted. |
 | `/lifesteal set <player> <hearts\|reset>` | Set an online or previously seen player's maximum health in full hearts, or reset it to the configured starting value. `/lifesteal sethearts` is also accepted. |
 | `/extract <items>` | Extract the specified number of Heart of Life items. Each item costs `lifesteal.extract-cost-hearts` full hearts. You must retain at least one full heart or the configured minimum, whichever is higher. |
-| `/legendary settings` | Open settings for carry rule, logout behavior, and tracker coordinate rounding. |
+| `/legendary settings` | Open settings for carry rule and logout behavior. |
 | `/legendary give <item_id>` | Claim and give yourself an unclaimed legendary item. |
 | `/legendary destroyall` | Remove all legendary items and release their one-of-one claims. |
 | `/legendary reload` | Reload `config.yml`, merge missing defaults, and rebuild recipes. |
@@ -93,13 +93,8 @@ return it. Only a placed chest can be opened with `/stash`, which is blocked
 while combat-tagged or during a Blood Moon. The chest is protected from hoppers,
 pistons and explosions.
 
-Each Legendary has a cloak pool, initially `legendary.stash-cloak-minutes`
-(960 minutes by default). Its remaining pool is stored on the item. The pool
-decreases while it is in the stash, even if the chest is unplaced; while it
-has time remaining the tracker shows `Hidden (HH:MM:SS)`. At zero, the tracker
-shows the chest or carrier's exact coordinates when available. Carrying the
-Legendary openly recharges the pool at the same rate, up to its configured cap.
-An offline player receives any missed cloak-expiry notification on joining.
+Legendary items cannot be placed in a Stash Chest. Items stored before this
+change can still be removed; `/unstash` retrieves an old-format stash.
 
 A non-owner can consume a crafted Breach Key by right-clicking a placed Stash
 Chest. The coordinates are broadcast and the owner is alerted. During the
@@ -113,12 +108,12 @@ stash contents persist across restarts. Recipes are configurable under
 The `events` section of `config.yml` controls Blood Moon duration,
 holder glow, red sky particles, and bonus hearts stolen on PvP kills. The bonus
 is limited by the victim's available hearts; each full heart lost becomes a
-physical Heart of Life for the killer. Legendary holders already glow normally,
-independently of the Blood Moon glow option. The Overworld gamerules are restored
+physical Heart of Life for the killer. Holders glow only during Blood Moon when
+the holder glow option is enabled. The Overworld gamerules are restored
 and its storm is cleared when the event ends or the plugin is disabled.
 During a Blood Moon `/stash` is blocked, but the owner may open the chest in person.
-During Blood Moon, online holders keep their glow but not their beacon beams;
-dropped items retain their beacon and glow. `bedrock-holder-particles` adds a
+Dropped Legendary items glow but no longer produce beacon beams.
+`bedrock-holder-particles` adds a
 particle marker for Bedrock viewers only, because Bedrock cannot render Java's
 glowing outline. Detection requires Geyser-Spigot or Floodgate on the Paper
 server. For a proxy, install Floodgate on the backend, enable
@@ -284,7 +279,7 @@ bypasses ability cooldowns except for the Shuriken ride.
 
 | Item | Abilities |
 |---|---|
-| **Astral Sovereign** | While held: Speed I, Jump Boost I, Night Vision, and double XP dropped by mobs killed by the holder (anyone may collect the orbs). On hit: Regeneration; 15% chance of an astral burst for 2 bonus damage. Sneak + right-click: Absorption for 6 seconds and Regeneration I for 5 seconds (30-second cooldown). Projects a sky beacon that reveals the holder's location, except during Blood Moon. |
+| **Astral Sovereign** | While held: Speed I, Jump Boost I, Night Vision, and double XP dropped by mobs killed by the holder (anyone may collect the orbs). On hit: Regeneration; 15% chance of an astral burst for 2 bonus damage. Sneak + right-click: Absorption for 6 seconds and Regeneration I for 5 seconds (30-second cooldown). |
 | **Mjolnir** | Wind Burst II. On hit: real lightning plus four visual lightning strikes (15-second cooldown). Sneak + right-click air while looking upward: launch upward with repeated spiraling lightning (90-second cooldown); blocked for 5 seconds after taking PvP damage. |
 | **Storm Shuriken** | Right-click: three-shuriken burst (2.5-second cooldown). Sneak + right-click upward in air: ride a larger Shuriken for 2 seconds (20-second cooldown), with small knockback bursts on takeoff and landing and protection from the following fall. Sneak + right-click the top of a block: radial burst and knockback (8-second cooldown). |
 | **Astral Crown** | While worn: Night Vision, 50% shorter Poison, Wither, Slowness, Weakness and Darkness, and 15% extra melee/projectile damage to glowing targets or targets below half health. |
@@ -332,7 +327,7 @@ loaded items where applicable.
 Operators can also change Lifesteal limits and zero-heart action in
 `/lifesteal settings`. When a player's hearts reach zero, the default action
 is a 24-hour ban; operators can instead choose a kick or no action. Legendary
-carry, logout, and tracker options are in `/legendary settings`.
+carry and logout options are in `/legendary settings`.
 
 The custom Heart of Life model is `legendary:life_heart`. Replace
 `assets/legendary/textures/item/life_heart.png` in the resource pack with your
@@ -342,9 +337,17 @@ own 16×16-or-larger PNG, then reload the pack. Item textures are in
 To rebuild `LegendsAndLifestealPack.zip` in the project root after editing the
 pack, run `powershell -File .\helpers\build_resource_pack.ps1`. The script
 replaces the ZIP only after the new archive has been created and checked.
+Alternatively, run `python .\helpers\import_weapon_model_v5.py` to import a
+standalone PNG or a model from an extracted resource pack. The target dropdown
+lists the item definitions in the selected pack. A standalone PNG replaces the
+target model's primary texture without replacing its geometry. The importer
+rebuilds the ZIP alongside the selected pack folder.
 
-The four relic charms, Stash Chest item, and Breach Key currently use their
-vanilla item appearances. They do not yet have custom item model keys or model
-definitions, so adding PNGs alone will not change their appearance. The placed
-Stash Chest is an ordinary Ender Chest block; changing its vanilla block texture
-would affect every Ender Chest, not just Stash Chests.
+Item definitions and models are provided for the four relic charms, Stash
+Chest item, and Breach Key. Add `wardens_heart.png`, `miners_core.png`,
+`alchemists_flask.png`, `breeze_totem.png`, `stash_chest.png`, and
+`breach_key.png` to `assets/legendary/textures/item/`. The plugin does not yet
+assign these items custom model keys, so adding PNGs alone will not change
+their vanilla appearances. The placed Stash Chest is an ordinary Ender Chest
+block; changing its vanilla block texture would affect every Ender Chest, not
+just Stash Chests.

@@ -3,12 +3,10 @@ package com.l413.legendary;
 import com.destroystokyo.paper.ParticleBuilder;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
-import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Chunk;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -39,17 +37,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.scoreboard.Criteria;
-import org.bukkit.scoreboard.DisplaySlot;
-import org.bukkit.scoreboard.Objective;
-import org.bukkit.scoreboard.Scoreboard;
-import org.bukkit.scoreboard.Team;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -62,10 +54,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 public class LegendaryPlugin extends JavaPlugin implements Listener {
-    // Tune these two constants to adjust search area size and boss bar trigger range
-    private static final int COORD_ROUND_STEP = 250;
-    private static final double PROXIMITY_RADIUS = 250.0;
-
     private NamespacedKey itemKey;
     private NamespacedKey shurikenProjectileKey;
     private NamespacedKey combatTagKey;
@@ -78,14 +66,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private AstralArmorManager astralArmor;
     private CharmManager charmManager;
     private LegendaryListener legendaryListener;
-    private final Map<UUID, BossBar> activeBossBars = new HashMap<>();
-    private final Map<String, OfflineBeacon> offlineBeacons = new HashMap<>();
-    private final Set<String> trackedGlowEntries = new HashSet<>();
+    private LegendaryTrackerMenu trackerMenu;
     private final Map<String, Long> ownershipAnnouncementCooldowns = new HashMap<>();
     private final Set<String> configWarnings = new HashSet<>();
-
-    private record TrackedTarget(String id, String displayName, Location location, UUID holderUuid, String statusLabel) {}
-    private record OfflineBeacon(UUID ownerId, String worldName, double x, double y, double z) {}
 
     @Override
     public void onEnable() {
@@ -104,7 +87,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         this.astralArmor = new AstralArmorManager(this);
         this.charmManager = new CharmManager(this);
         this.charmManager.registerRecipes();
-        loadOfflineBeacons();
         this.lifestealManager.registerHeartRecipe();
 
         this.legendaryListener = new LegendaryListener(this);
@@ -117,25 +99,27 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().registerEvents(this.charmManager, this);
         Bukkit.getPluginManager().registerEvents(this.lifestealManager, this);
         Bukkit.getPluginManager().registerEvents(this.legendarySettingsMenu, this);
+        trackerMenu = new LegendaryTrackerMenu(this, physicalStashes);
+        Bukkit.getPluginManager().registerEvents(trackerMenu, this);
+        Objects.requireNonNull(getCommand("tracker")).setExecutor(trackerMenu);
         Bukkit.getPluginManager().registerEvents(this, this);
 
         registerCommands();
         refreshAllLoadedLegendaryItems();
+        removeOldTrackerDisplays();
 
-        // Fast visual loop (every 10 ticks / 0.5s): sky beacons, glowing, and proximity boss bar
-        Bukkit.getScheduler().runTaskTimer(this, this::updateBeaconsAndProximity, 20L, 10L);
         Bukkit.getScheduler().runTaskTimer(this, this::applyLegendaryOverloadPenalty, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, this.astralArmor::tick, 1L, 1L);
         Bukkit.getScheduler().runTaskTimer(this, this.charmManager::tick, 1L, 20L);
-
-        // Refresh the tracker every second so the cloak countdown stays current.
-        Bukkit.getScheduler().runTaskTimer(this, this::updateScoreboards, 20L, 20L);
 
         getLogger().info("Legends and Lifesteal enabled with " + registry.getAll().size() + " legendary item(s).");
     }
 
     @Override
     public void onDisable() {
+        if (trackerMenu != null) {
+            trackerMenu.shutdown();
+        }
         if (physicalStashes != null) {
             physicalStashes.shutdown();
         }
@@ -154,26 +138,45 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         if (stashManager != null) {
             stashManager.shutdown();
         }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            removeBossBar(player);
-        }
-        activeBossBars.clear();
     }
 
     @EventHandler
     public void onLegendaryOwnerQuit(PlayerQuitEvent event) {
-        handleLegendaryLogout(event.getPlayer());
+        Player player = event.getPlayer();
+        if (!"drop".equalsIgnoreCase(getConfig().getString("legendary.logout-behavior", "inventory"))) {
+            return;
+        }
+        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
+            ItemStack item = player.getInventory().getItem(slot);
+            if (getLegendaryId(item) != null) {
+                player.getWorld().dropItemNaturally(player.getLocation(), item.clone());
+                player.getInventory().setItem(slot, null);
+            }
+        }
     }
 
     @EventHandler
     public void onLegendaryOwnerJoin(PlayerJoinEvent event) {
         refreshPlayerLegendaryItems(event.getPlayer());
-        handleLegendaryLogin(event.getPlayer());
     }
 
     @EventHandler
     public void onLegendaryChunkLoad(ChunkLoadEvent event) {
         refreshLoadedChunk(event.getChunk());
+    }
+
+    private void removeOldTrackerDisplays() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            var board = player.getScoreboard();
+            var objective = board.getObjective("legendary_track");
+            if (objective != null) objective.unregister();
+            for (String name : List.of("legendary_gold", "legendary_cyan", "legendary_white",
+                    "legendary_green", "legendary_blue", "legendary_dark_aqua",
+                    "legendary_purple", "legendary_lime")) {
+                var team = board.getTeam(name);
+                if (team != null) team.unregister();
+            }
+        }
     }
 
     private void registerCommands() {
@@ -588,52 +591,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         player.sendMessage(Component.text("Gave " + item.displayName() + " (" + item.id() + ").", NamedTextColor.GREEN));
     }
 
-    public void handleLegendaryLogout(Player player) {
-        String behavior = getConfig().getString("legendary.logout-behavior", "beacon");
-        Location logoutLocation = player.getLocation();
-        boolean changed = false;
-        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            String id = getLegendaryId(stack);
-            if (id == null) {
-                continue;
-            }
-            if ("drop".equalsIgnoreCase(behavior)) {
-                player.getWorld().dropItemNaturally(logoutLocation, stack.clone());
-                player.getInventory().setItem(slot, null);
-                changed = true;
-            } else if ("beacon".equalsIgnoreCase(behavior)) {
-                offlineBeacons.put(id, new OfflineBeacon(
-                        player.getUniqueId(),
-                        logoutLocation.getWorld().getName(),
-                        logoutLocation.getX(),
-                        logoutLocation.getY(),
-                        logoutLocation.getZ()
-                ));
-                changed = true;
-            } else {
-                offlineBeacons.remove(id);
-                changed = true;
-            }
-        }
-        if (changed) {
-            saveOfflineBeacons();
-        }
-    }
-
-    public void handleLegendaryLogin(Player player) {
-        boolean changed = offlineBeacons.entrySet().removeIf(entry -> entry.getValue().ownerId().equals(player.getUniqueId()));
-        if (changed) {
-            saveOfflineBeacons();
-        }
-    }
-
-    public void clearOfflineBeacon(String legendaryId) {
-        if (offlineBeacons.remove(legendaryId) != null) {
-            saveOfflineBeacons();
-        }
-    }
-
     public void trackDroppedLegendary(Item item) {
         String id = getLegendaryId(item.getItemStack());
         if (id == null || stashManager == null) {
@@ -648,291 +605,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         if (stashManager != null) {
             stashManager.clearGroundLocation(legendaryId);
         }
-    }
-
-    private void loadOfflineBeacons() {
-        org.bukkit.configuration.ConfigurationSection players = getConfig().getConfigurationSection("legendary.offline-beacons");
-        if (players == null) {
-            return;
-        }
-        for (String ownerKey : players.getKeys(false)) {
-            UUID ownerId;
-            try {
-                ownerId = UUID.fromString(ownerKey);
-            } catch (IllegalArgumentException exception) {
-                getLogger().warning("Ignoring invalid offline beacon owner UUID: " + ownerKey);
-                continue;
-            }
-            org.bukkit.configuration.ConfigurationSection items = players.getConfigurationSection(ownerKey);
-            if (items == null) {
-                continue;
-            }
-            for (String id : items.getKeys(false)) {
-                org.bukkit.configuration.ConfigurationSection beacon = items.getConfigurationSection(id);
-                if (beacon == null || beacon.getString("world") == null) {
-                    continue;
-                }
-                offlineBeacons.put(id, new OfflineBeacon(
-                        ownerId,
-                        beacon.getString("world"),
-                        beacon.getDouble("x"),
-                        beacon.getDouble("y"),
-                        beacon.getDouble("z")
-                ));
-            }
-        }
-    }
-
-    private void saveOfflineBeacons() {
-        getConfig().set("legendary.offline-beacons", null);
-        for (Map.Entry<String, OfflineBeacon> entry : offlineBeacons.entrySet()) {
-            OfflineBeacon beacon = entry.getValue();
-            String path = "legendary.offline-beacons." + beacon.ownerId() + "." + entry.getKey();
-            getConfig().set(path + ".world", beacon.worldName());
-            getConfig().set(path + ".x", beacon.x());
-            getConfig().set(path + ".y", beacon.y());
-            getConfig().set(path + ".z", beacon.z());
-        }
-        saveConfig();
-    }
-
-    private List<TrackedTarget> scanActiveTargets() {
-        List<TrackedTarget> targets = new ArrayList<>();
-        Set<String> resolvedIds = new HashSet<>();
-
-        for (PhysicalStashManager.Target target : physicalStashes.targets()) {
-            if (resolvedIds.add(target.id())) {
-                LegendaryItem def = registry.getById(target.id());
-                String name = def == null ? target.id() : def.displayName();
-                targets.add(new TrackedTarget(target.id(), name, target.location(), null, target.status()));
-            }
-        }
-
-        // 1. Check online players carrying a legendary item
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            Set<String> carriedIds = getLegendaryIdsInInventory(player);
-            for (String id : carriedIds) {
-                LegendaryItem def = registry.getById(id);
-                String name = def != null ? def.displayName() : id;
-                if (resolvedIds.add(id)) {
-                    targets.add(new TrackedTarget(id, name, player.getLocation(), player.getUniqueId(), player.getName()));
-                }
-            }
-        }
-
-        // 2. Active stashes have precedence over any stale cached ground location.
-        for (Map.Entry<String, String> entry : stashManager.getActiveStashDisplays().entrySet()) {
-            if (resolvedIds.add(entry.getKey())) {
-                LegendaryItem def = registry.getById(entry.getKey());
-                String name = def == null ? entry.getKey() : def.displayName();
-                targets.add(new TrackedTarget(entry.getKey(), name, null, null, entry.getValue()));
-            }
-        }
-
-        // 3. Check loaded dropped legendary items on the ground.
-        for (World world : Bukkit.getWorlds()) {
-            for (Item dropped : world.getEntitiesByClass(Item.class)) {
-                String id = getLegendaryId(dropped.getItemStack());
-                if (id != null && resolvedIds.add(id)) {
-                    trackDroppedLegendary(dropped);
-                    LegendaryItem def = registry.getById(id);
-                    String name = def != null ? def.displayName() : id;
-                    targets.add(new TrackedTarget(id, name, dropped.getLocation(), null, "Ground"));
-                }
-            }
-        }
-
-        // 4. Retain the last known location if a dropped entity is not currently indexed.
-        for (LegendaryItem item : registry.getAll()) {
-            if (resolvedIds.add(item.id())) {
-                Location cached = stashManager.getGroundLocation(item.id());
-                if (cached != null) {
-                    targets.add(new TrackedTarget(item.id(), item.displayName(), cached, null, "Ground"));
-                }
-            }
-        }
-        return targets;
-    }
-
-    private void updateBeaconsAndProximity() {
-        // Apply Glowing + Sky Beacon to holders and dropped items
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            Set<String> carriedIds = getLegendaryIdsInInventory(player);
-            if (!carriedIds.isEmpty()) {
-                player.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 40, 0, false, false));
-                if (!serverEvents.isBloodMoonActive()) {
-                    for (String id : carriedIds) {
-                        spawnBeaconBeam(player.getLocation(), id);
-                    }
-                }
-            }
-        }
-
-        for (World world : Bukkit.getWorlds()) {
-            for (Item dropped : world.getEntitiesByClass(Item.class)) {
-                String id = getLegendaryId(dropped.getItemStack());
-                if (id != null) {
-                    dropped.setInvulnerable(true);
-                    trackDroppedLegendary(dropped);
-                    if (!dropped.isGlowing()) {
-                        dropped.setGlowing(true);
-                        dropped.setUnlimitedLifetime(true);
-                    }
-                    spawnBeaconBeam(dropped.getLocation(), id);
-                }
-            }
-        }
-        for (Map.Entry<String, OfflineBeacon> entry : offlineBeacons.entrySet()) {
-            OfflineBeacon beacon = entry.getValue();
-            World world = Bukkit.getWorld(beacon.worldName());
-            if (world != null) {
-                spawnBeaconBeam(new Location(world, beacon.x(), beacon.y(), beacon.z()), entry.getKey());
-            }
-        }
-        updateLegendaryGlowTeams();
-
-        // Update Proximity Boss Bar for nearby hunters
-        List<TrackedTarget> targets = scanActiveTargets();
-
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            TrackedTarget nearest = null;
-            double nearestDist = Double.MAX_VALUE;
-
-            for (TrackedTarget target : targets) {
-                if (target.location() == null) {
-                    continue;
-                }
-                // Don't show the proximity alert to the player who is currently holding that item
-                if (target.holderUuid() != null && target.holderUuid().equals(viewer.getUniqueId())) {
-                    continue;
-                }
-                if (!target.location().getWorld().equals(viewer.getWorld())) {
-                    continue;
-                }
-
-                double dist = viewer.getLocation().distance(target.location());
-                if (dist <= PROXIMITY_RADIUS && dist < nearestDist) {
-                    nearestDist = dist;
-                    nearest = target;
-                }
-            }
-
-            if (nearest != null) {
-                // Progress goes from 0.0 (at 250 blocks away) to 1.0 (right on top of it)
-                float progress = (float) Math.max(0.0, Math.min(1.0, 1.0 - (nearestDist / PROXIMITY_RADIUS)));
-                BossBar.Color barColor = nearestDist <= 75.0 ? BossBar.Color.RED : BossBar.Color.YELLOW;
-                String intensity = nearestDist <= 75.0 ? "VERY CLOSE" : "NEARBY";
-
-                Component title = Component.text("⚠ ", NamedTextColor.GOLD)
-                        .append(Component.text(nearest.displayName(), NamedTextColor.RED, TextDecoration.BOLD))
-                        .append(Component.text(" is " + intensity + "!", NamedTextColor.YELLOW));
-
-                BossBar bar = activeBossBars.computeIfAbsent(viewer.getUniqueId(), uuid -> {
-                    BossBar created = BossBar.bossBar(title, progress, barColor, BossBar.Overlay.PROGRESS);
-                    viewer.showBossBar(created);
-                    return created;
-                });
-
-                bar.name(title);
-                bar.progress(progress);
-                bar.color(barColor);
-            } else {
-                removeBossBar(viewer);
-            }
-        }
-    }
-
-    private void updateScoreboards() {
-        List<LegendaryItem> craftedItems = registry.getAll().stream()
-                .filter(item -> isCrafted(item.id()))
-                .toList();
-        Map<String, TrackedTarget> targetsById = new HashMap<>();
-        for (TrackedTarget target : scanActiveTargets()) {
-            targetsById.putIfAbsent(target.id(), target);
-        }
-
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            if (craftedItems.isEmpty()) {
-                if (player.getScoreboard().getObjective("legendary_track") != null) {
-                    player.setScoreboard(Bukkit.getScoreboardManager().getMainScoreboard());
-                }
-                continue;
-            }
-
-            Scoreboard board = Bukkit.getScoreboardManager().getNewScoreboard();
-            Objective obj = board.registerNewObjective(
-                    "legendary_track",
-                    Criteria.DUMMY,
-                    Component.text("⚡ TRACKER ⚡", NamedTextColor.GOLD, TextDecoration.BOLD)
-            );
-            obj.setDisplaySlot(DisplaySlot.SIDEBAR);
-
-            int scoreLine = craftedItems.size();
-            for (LegendaryItem item : craftedItems) {
-                TrackedTarget target = targetsById.get(item.id());
-                String icon = target == null ? "§8?" : target.holderUuid() == null ? "§b◆" : "§e☻";
-                String line = icon + " §6" + compactTrackerName(item.displayName());
-                if (target == null) {
-                    line += " §8| §7Unlocated";
-                } else if (target.statusLabel().startsWith("Hidden (")
-                        || target.statusLabel().startsWith("Stashed at ")
-                        || target.statusLabel().startsWith("Carried at ")
-                        || target.statusLabel().equals("Stash location unknown")) {
-                    line += " §8| §6" + target.statusLabel();
-                } else if (target.location() == null) {
-                    String stashStatus = target.statusLabel()
-                            .replace("Stashed - ", "")
-                            .replace(" (", " ")
-                            .replace(" left)", "");
-                    line += " §8| §6" + (serverEvents.isBloodMoonActive() ? "Stashed " : "") + stashStatus;
-                } else if (serverEvents.isBloodMoonActive()) {
-                    line += " §8| §cBlood Moon (Tracker Jammed)";
-                } else {
-                    int approxX = roundCoord(target.location().getBlockX());
-                    int approxZ = roundCoord(target.location().getBlockZ());
-                    String coordinates = approxX + "," + approxZ;
-                    boolean showDimension = getConfig().getBoolean("legendary.tracker-show-dimension", true);
-                    String dimension = showDimension
-                            ? compactTrackerDimension(target.location().getWorld()) + " "
-                            : "";
-                    if (target.holderUuid() == null) {
-                        line += " §8| §7G " + dimension + coordinates;
-                    } else {
-                        line += " §8| §e" + target.statusLabel() + " §7" + dimension + coordinates;
-                    }
-                }
-                obj.getScore(line).setScore(scoreLine--);
-            }
-
-            player.setScoreboard(board);
-        }
-    }
-
-    void refreshTracker() {
-        updateScoreboards();
-    }
-
-    private int roundCoord(int coord) {
-        int step = Math.max(50, Math.min(1000,
-                getConfig().getInt("legendary.tracker-coordinate-rounding", COORD_ROUND_STEP)));
-        return Math.round((float) coord / step) * step;
-    }
-
-    private String compactTrackerName(String displayName) {
-        return displayName.replace("Astral ", "").replace("Storm ", "");
-    }
-
-    private String compactTrackerDimension(World world) {
-        return switch (world.getEnvironment()) {
-            case NORMAL -> "OW";
-            case NETHER -> "Nether";
-            case THE_END -> "End";
-            default -> world.getName();
-        };
-    }
-
-    private void spawnBeaconBeam(Location base, String legendaryId) {
-        spawnBeaconBeam(base, getLegendaryColor(legendaryId));
     }
 
     void spawnBeaconBeam(Location base, Color beamColor) {
@@ -994,126 +666,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             case "astral_boots" -> Color.fromRGB(0xFF66CC);
             default -> Color.fromRGB(255, 200, 40);
         };
-    }
-
-    private NamedTextColor getGlowTeamColor(String legendaryId) {
-        return switch (legendaryId) {
-            case "astral_sovereign" -> NamedTextColor.GOLD;
-            case "mjolnir" -> NamedTextColor.WHITE;
-            case "storm_shuriken" -> NamedTextColor.AQUA;
-            case "astral_excavator" -> NamedTextColor.DARK_GREEN;
-            case "astral_helmet" -> NamedTextColor.BLUE;
-            case "astral_chestplate" -> NamedTextColor.DARK_AQUA;
-            case "astral_leggings" -> NamedTextColor.LIGHT_PURPLE;
-            case "astral_boots" -> NamedTextColor.GREEN;
-            default -> NamedTextColor.GOLD;
-        };
-    }
-
-    private String getGlowTeamName(NamedTextColor color) {
-        if (color.equals(NamedTextColor.AQUA)) {
-            return "legendary_cyan";
-        }
-        if (color.equals(NamedTextColor.WHITE)) {
-            return "legendary_white";
-        }
-        if (color.equals(NamedTextColor.DARK_GREEN)) {
-            return "legendary_green";
-        }
-        if (color.equals(NamedTextColor.BLUE)) {
-            return "legendary_blue";
-        }
-        if (color.equals(NamedTextColor.DARK_AQUA)) {
-            return "legendary_dark_aqua";
-        }
-        if (color.equals(NamedTextColor.LIGHT_PURPLE)) {
-            return "legendary_purple";
-        }
-        if (color.equals(NamedTextColor.GREEN)) {
-            return "legendary_lime";
-        }
-        return "legendary_gold";
-    }
-
-    private ChatColor getScoreboardColor(NamedTextColor color) {
-        if (color.equals(NamedTextColor.AQUA)) {
-            return ChatColor.AQUA;
-        }
-        if (color.equals(NamedTextColor.DARK_GREEN)) {
-            return ChatColor.DARK_GREEN;
-        }
-        if (color.equals(NamedTextColor.WHITE)) {
-            return ChatColor.WHITE;
-        }
-        if (color.equals(NamedTextColor.BLUE)) {
-            return ChatColor.BLUE;
-        }
-        if (color.equals(NamedTextColor.DARK_AQUA)) {
-            return ChatColor.DARK_AQUA;
-        }
-        if (color.equals(NamedTextColor.LIGHT_PURPLE)) {
-            return ChatColor.LIGHT_PURPLE;
-        }
-        if (color.equals(NamedTextColor.GREEN)) {
-            return ChatColor.GREEN;
-        }
-        return ChatColor.GOLD;
-    }
-
-    private void updateLegendaryGlowTeams() {
-        Map<NamedTextColor, Set<String>> entriesByColor = new LinkedHashMap<>();
-        entriesByColor.put(NamedTextColor.GOLD, new HashSet<>());
-        entriesByColor.put(NamedTextColor.AQUA, new HashSet<>());
-        entriesByColor.put(NamedTextColor.WHITE, new HashSet<>());
-        entriesByColor.put(NamedTextColor.DARK_GREEN, new HashSet<>());
-        entriesByColor.put(NamedTextColor.BLUE, new HashSet<>());
-        entriesByColor.put(NamedTextColor.DARK_AQUA, new HashSet<>());
-        entriesByColor.put(NamedTextColor.LIGHT_PURPLE, new HashSet<>());
-        entriesByColor.put(NamedTextColor.GREEN, new HashSet<>());
-
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            for (String id : getLegendaryIdsInInventory(player)) {
-                entriesByColor.get(getGlowTeamColor(id)).add(player.getName());
-            }
-        }
-        for (World world : Bukkit.getWorlds()) {
-            for (Item dropped : world.getEntitiesByClass(Item.class)) {
-                String id = getLegendaryId(dropped.getItemStack());
-                if (id != null) {
-                    entriesByColor.get(getGlowTeamColor(id)).add(dropped.getScoreboardEntryName());
-                }
-            }
-        }
-
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            Scoreboard scoreboard = viewer.getScoreboard();
-            Map<NamedTextColor, Team> teams = new LinkedHashMap<>();
-            for (NamedTextColor color : entriesByColor.keySet()) {
-                String teamName = getGlowTeamName(color);
-                Team team = scoreboard.getTeam(teamName);
-                if (team == null) {
-                    team = scoreboard.registerNewTeam(teamName);
-                }
-                team.setColor(getScoreboardColor(color));
-                for (String oldEntry : trackedGlowEntries) {
-                    if (team.hasEntry(oldEntry)) {
-                        team.removeEntry(oldEntry);
-                    }
-                }
-                teams.put(color, team);
-            }
-            entriesByColor.forEach((color, entries) -> entries.forEach(teams.get(color)::addEntry));
-        }
-
-        trackedGlowEntries.clear();
-        entriesByColor.values().forEach(trackedGlowEntries::addAll);
-    }
-
-    public void removeBossBar(Player player) {
-        BossBar bar = activeBossBars.remove(player.getUniqueId());
-        if (bar != null) {
-            player.hideBossBar(bar);
-        }
     }
 
     Set<String> getLegendaryIdsInInventory(Player player) {
@@ -1314,15 +866,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         return projectile.getPersistentDataContainer().has(shurikenProjectileKey, PersistentDataType.BYTE);
     }
 
-    private String formatDimension(World world) {
-        return switch (world.getEnvironment()) {
-            case NORMAL -> "Overworld";
-            case NETHER -> "Nether";
-            case THE_END -> "End";
-            default -> world.getName();
-        };
-    }
-
     public String getLegendaryId(ItemStack stack) {
         if (stack == null || !stack.hasItemMeta()) return null;
         return stack.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
@@ -1387,9 +930,6 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         clearDroppedLegendary(id);
         getConfig().set("crafted." + id, false);
         getConfig().set("owners." + id, null);
-        if (offlineBeacons.remove(id) != null) {
-            saveOfflineBeacons();
-        }
         saveConfig();
 
         LegendaryItem item = registry.getById(id);

@@ -15,16 +15,12 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
@@ -50,7 +46,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
     private final Map<String, String> ticketedChunks = new HashMap<>();
     private final Map<String, Chunk> chunksByKey = new HashMap<>();
     private final Map<String, Set<String>> chunkTicketOwners = new HashMap<>();
-    private final Map<UUID, Warmup> warmups = new HashMap<>();
     private final Set<String> missingWorldWarnings = new HashSet<>();
     private boolean dirty;
     private BukkitTask saveTask;
@@ -80,8 +75,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
         }
     }
 
-    private record Warmup(Location start, BukkitTask task) {}
-
     public StashManager(LegendaryPlugin plugin) {
         this.plugin = plugin;
         this.file = new File(plugin.getDataFolder(), "stashes.yml");
@@ -95,9 +88,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
     }
 
     public void shutdown() {
-        for (UUID playerId : new HashSet<>(warmups.keySet())) {
-            cancelWarmup(playerId, "Stash warmup cancelled because the server is stopping.");
-        }
         pauseAllHolds();
         if (saveTask != null) {
             saveTask.cancel();
@@ -117,28 +107,17 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
             sender.sendMessage(Component.text("Only players can use this command.", NamedTextColor.RED));
             return true;
         }
-        if (command.getName().equalsIgnoreCase("stash") && plugin.getServerEvents().isStashLocked()) {
-            player.sendMessage(Component.text("/stash is disabled during the Blood Moon; use /unstash to retrieve a stash.", NamedTextColor.RED));
-            return true;
-        }
-        if (command.getName().equalsIgnoreCase("unstash")
-                || (args.length > 0 && args[0].equalsIgnoreCase("claim"))) {
-            claimStash(player);
-            return true;
-        }
         if (args.length != 0) {
-            player.sendMessage(Component.text("Usage: /stash [claim]", NamedTextColor.YELLOW));
+            player.sendMessage(Component.text("Usage: /unstash", NamedTextColor.YELLOW));
             return true;
         }
-        beginStash(player);
+        claimStash(player);
         return true;
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        return command.getName().equalsIgnoreCase("stash") && args.length == 1
-                ? List.of("claim")
-                : List.of();
+        return List.of();
     }
 
     @EventHandler
@@ -163,7 +142,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
             ));
             markDirty();
         }
-        cancelWarmup(playerId, "Stash warmup cancelled because you disconnected.");
         pausePlayerHolds(playerId);
         saveData();
     }
@@ -179,29 +157,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
     public void onInventoryDrag(InventoryDragEvent event) {
         if (event.getWhoClicked() instanceof Player) {
             Bukkit.getScheduler().runTask(plugin, this::scanHolders);
-        }
-    }
-
-    @EventHandler
-    public void onPlayerMove(PlayerMoveEvent event) {
-        Warmup warmup = warmups.get(event.getPlayer().getUniqueId());
-        if (warmup == null || event.getTo() == null) {
-            return;
-        }
-        Location start = warmup.start();
-        Location to = event.getTo();
-        if (start.getWorld() != to.getWorld()
-                || start.getBlockX() != to.getBlockX()
-                || start.getBlockY() != to.getBlockY()
-                || start.getBlockZ() != to.getBlockZ()) {
-            cancelWarmup(event.getPlayer().getUniqueId(), "Stash warmup cancelled because you moved.");
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPlayerDamage(EntityDamageEvent event) {
-        if (event.getEntity() instanceof Player player && warmups.containsKey(player.getUniqueId())) {
-            cancelWarmup(player.getUniqueId(), "Stash warmup cancelled because you took damage.");
         }
     }
 
@@ -311,112 +266,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
             pause(state);
             markDirty();
         }
-    }
-
-    private void beginStash(Player player) {
-        if (plugin.getServerEvents().isStashLocked()) {
-            player.sendMessage(Component.text("Stashing is disabled during the Blood Moon.", NamedTextColor.RED));
-            return;
-        }
-        ItemStack legendary = findLegendary(player);
-        String id = plugin.getLegendaryId(legendary);
-        if (id == null) {
-            player.sendMessage(Component.text("You must be carrying a Legendary item to stash it.", NamedTextColor.RED));
-            return;
-        }
-        if (stashes.containsKey(player.getUniqueId())) {
-            player.sendMessage(Component.text("You already have an active stash.", NamedTextColor.RED));
-            return;
-        }
-        if (isCombatTagged(player)) {
-            long millis = combatTagMillis() - (System.currentTimeMillis() - lastCombatDamage(player));
-            player.sendMessage(Component.text("You cannot stash while combat-tagged ("
-                    + formatRemaining(millis) + " remaining).", NamedTextColor.RED));
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long playerUntil = playerCooldowns.getOrDefault(player.getUniqueId(), 0L);
-        if (playerUntil > now) {
-            player.sendMessage(Component.text("Your stash cooldown has " + formatRemaining(playerUntil - now) + " remaining.", NamedTextColor.RED));
-            return;
-        }
-        long itemUntil = itemCooldowns.getOrDefault(id, 0L);
-        if (itemUntil > now) {
-            player.sendMessage(Component.text("This Legendary's stash cooldown has "
-                    + formatRemaining(itemUntil - now) + " remaining.", NamedTextColor.RED));
-            return;
-        }
-        observeHolder(id, player.getUniqueId());
-        long heldMillis = getHeldMillis(id);
-        long minimumMillis = Math.max(0L, plugin.getConfig().getLong("legendary.stash-min-hold-minutes", 15L)) * 60_000L;
-        if (heldMillis < minimumMillis) {
-            player.sendMessage(Component.text("Hold this Legendary for "
-                    + formatRemaining(minimumMillis - heldMillis) + " more before stashing it.", NamedTextColor.RED));
-            return;
-        }
-        if (warmups.containsKey(player.getUniqueId())) {
-            player.sendMessage(Component.text("A stash warmup is already in progress.", NamedTextColor.RED));
-            return;
-        }
-
-        int ticks = Math.max(0, plugin.getConfig().getInt("legendary.stash-warmup-seconds", 5)) * 20;
-        if (ticks == 0) {
-            completeStash(player, id);
-            return;
-        }
-        Location start = player.getLocation().clone();
-        BukkitTask task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            warmups.remove(player.getUniqueId());
-            completeStash(player, id);
-        }, ticks);
-        warmups.put(player.getUniqueId(), new Warmup(start, task));
-        player.sendMessage(Component.text("Stand still for " + (ticks / 20) + " seconds to stash your Legendary.", NamedTextColor.GOLD));
-    }
-
-    private void completeStash(Player player, String id) {
-        if (plugin.getServerEvents().isStashLocked()) {
-            player.sendMessage(Component.text("Stash cancelled because the Blood Moon has risen.", NamedTextColor.RED));
-            return;
-        }
-        if (!player.isOnline() || stashes.containsKey(player.getUniqueId())) {
-            return;
-        }
-        if (isCombatTagged(player)) {
-            player.sendMessage(Component.text("Stash cancelled because you are combat-tagged.", NamedTextColor.RED));
-            return;
-        }
-        ItemStack item = findLegendary(player);
-        if (!id.equals(plugin.getLegendaryId(item))) {
-            player.sendMessage(Component.text("Stash cancelled because you are no longer carrying that Legendary.", NamedTextColor.RED));
-            return;
-        }
-        long minimumMillis = Math.max(0L, plugin.getConfig().getLong("legendary.stash-min-hold-minutes", 15L)) * 60_000L;
-        long heldMillis = getHeldMillis(id);
-        if (heldMillis < minimumMillis) {
-            player.sendMessage(Component.text("Stash cancelled; hold time remaining: "
-                    + formatRemaining(minimumMillis - heldMillis) + ".", NamedTextColor.RED));
-            return;
-        }
-        StoredLocation stashLocation = storeLocation(player.getLocation());
-        removeLegendary(player, item);
-        long stashedAt = System.currentTimeMillis();
-        long duration = stashDurationMillis();
-        Stash stash = new Stash(
-                player.getUniqueId(),
-                player.getName(),
-                id,
-                Base64.getEncoder().encodeToString(item.serializeAsBytes()),
-                stashLocation,
-                stashLocation,
-                stashedAt,
-                stashedAt + duration
-        );
-        stashes.put(player.getUniqueId(), stash);
-        plugin.clearOfflineBeacon(id);
-        pauseHold(id);
-        markDirty();
-        saveData();
-        player.sendMessage(Component.text("Your Legendary is stashed.", NamedTextColor.GREEN));
     }
 
     private void claimStash(Player player) {
@@ -530,31 +379,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
         }
     }
 
-    private ItemStack findLegendary(Player player) {
-        for (ItemStack stack : player.getInventory().getContents()) {
-            if (plugin.getLegendaryId(stack) != null) {
-                return stack;
-            }
-        }
-        return plugin.getLegendaryId(player.getOpenInventory().getCursor()) == null
-                ? null
-                : player.getOpenInventory().getCursor();
-    }
-
-    private void removeLegendary(Player player, ItemStack item) {
-        String id = plugin.getLegendaryId(item);
-        for (int slot = 0; slot < player.getInventory().getSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (id.equals(plugin.getLegendaryId(stack))) {
-                player.getInventory().setItem(slot, null);
-                return;
-            }
-        }
-        if (id.equals(plugin.getLegendaryId(player.getOpenInventory().getCursor()))) {
-            player.getOpenInventory().setCursor(null);
-        }
-    }
-
     private void scanHolders() {
         Map<String, UUID> current = new HashMap<>();
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -608,44 +432,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
         return false;
     }
 
-    private long getHeldMillis(String legendaryId) {
-        HoldState state = holdStates.get(legendaryId);
-        if (state == null) {
-            return 0L;
-        }
-        return state.heldMillis + (state.startedAt == 0L ? 0L : Math.max(0L, System.currentTimeMillis() - state.startedAt));
-    }
-
-    private boolean isCombatTagged(Player player) {
-        return System.currentTimeMillis() - lastCombatDamage(player) < combatTagMillis();
-    }
-
-    private long lastCombatDamage(Player player) {
-        return player.getPersistentDataContainer().getOrDefault(
-                plugin.getCombatTagKey(),
-                PersistentDataType.LONG,
-                0L
-        );
-    }
-
-    private long combatTagMillis() {
-        return Math.max(0L, plugin.getConfig().getLong("legendary.stash-combat-tag-seconds", 20L)) * 1000L;
-    }
-
-    private String formatRemaining(long millis) {
-        long totalSeconds = Math.max(0L, (millis + 999L) / 1000L);
-        long hours = totalSeconds / 3600L;
-        long minutes = (totalSeconds % 3600L) / 60L;
-        long seconds = totalSeconds % 60L;
-        if (hours > 0L) {
-            return hours + "h " + minutes + "m " + seconds + "s";
-        }
-        if (minutes > 0L) {
-            return minutes + "m " + seconds + "s";
-        }
-        return seconds + "s";
-    }
-
     private String formatExactDuration(long millis) {
         long remaining = Math.max(0L, millis);
         long hours = remaining / 3_600_000L;
@@ -672,17 +458,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
         long minCooldownMillis = Math.max(0L,
                 plugin.getConfig().getLong("legendary.stash-min-cooldown-minutes", 15L)) * 60_000L;
         return Math.max(minCooldownMillis, Math.round(fractionUsed * maxCooldownMillis));
-    }
-
-    private void cancelWarmup(UUID playerId, String message) {
-        Warmup warmup = warmups.remove(playerId);
-        if (warmup != null) {
-            warmup.task().cancel();
-            Player player = Bukkit.getPlayer(playerId);
-            if (player != null) {
-                player.sendMessage(Component.text(message, NamedTextColor.RED));
-            }
-        }
     }
 
     private void loadData() {

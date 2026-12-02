@@ -63,7 +63,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,15 +77,10 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
     private final NamespacedKey kindKey;
     private final NamespacedKey ownerKey;
     private final NamespacedKey tokenKey;
-    private final NamespacedKey cloakKey;
     private final Map<UUID, Stash> stashes = new HashMap<>();
     private final Map<UUID, List<String>> pendingNotifications = new HashMap<>();
     private final Set<BlockPlaceEvent> stagedPlacements = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
-    private long lastTick;
-    private final long runtimeStart;
     private boolean storageHealthy = true;
-
-    record Target(String id, Location location, String status) {}
 
     static final class StashHolder implements InventoryHolder {
         private final UUID owner;
@@ -108,8 +102,6 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         private final UUID token;
         private final Inventory inventory;
         private Location placed;
-        private UUID carrier;
-        private Location lastCarrierLocation;
         private long breachUntil;
 
         private Stash(UUID owner, String ownerName, UUID token, Inventory inventory) {
@@ -126,9 +118,6 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         kindKey = new NamespacedKey(plugin, "stash_item");
         ownerKey = new NamespacedKey(plugin, "stash_owner");
         tokenKey = new NamespacedKey(plugin, "stash_token");
-        cloakKey = new NamespacedKey(plugin, "stash_cloak_seconds");
-        runtimeStart = System.currentTimeMillis();
-        lastTick = runtimeStart;
         load();
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L);
     }
@@ -266,8 +255,6 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         }
 
         stash.placed = event.getBlockPlaced().getLocation();
-        stash.carrier = null;
-        stash.lastCarrierLocation = null;
         if (!save()) {
             stash.placed = null;
             event.setCancelled(true);
@@ -532,30 +519,8 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
 
     private void tick() {
         long now = System.currentTimeMillis();
-        long elapsed = Math.max(0, (now - lastTick) / 1000L);
-        if (elapsed == 0) return;
-        long intervalStart = lastTick;
-        lastTick += elapsed * 1000L;
-        long carriedElapsed = Math.max(0L, (now - Math.max(intervalStart, runtimeStart)) / 1000L);
-        updateCarriers();
         List<Component> alarms = new ArrayList<>();
         for (Stash stash : new ArrayList<>(stashes.values())) {
-            long stashElapsed = stash.breachUntil > 0
-                    ? Math.max(0L, (Math.min(now, stash.breachUntil) - intervalStart) / 1000L)
-                    : elapsed;
-            for (int slot = 0; slot < stash.inventory.getSize(); slot++) {
-                ItemStack item = stash.inventory.getItem(slot);
-                String id = plugin.getLegendaryId(item);
-                if (id == null) continue;
-                long previous = cloak(item);
-                long next = CloakPool.advance(previous, stashElapsed, cloakLimit(), true);
-                setCloak(item, next);
-                stash.inventory.setItem(slot, item);
-                if (previous > 0 && next == 0) {
-                    notifyCloakExpired(stash, id);
-                    plugin.refreshTracker();
-                }
-            }
             if (stash.breachUntil > 0) {
                 if (now >= stash.breachUntil) finishBreach(stash);
                 else {
@@ -569,56 +534,8 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             Component alarm = alarms.get((int) ((now / 1000L) % alarms.size()));
             for (Player player : Bukkit.getOnlinePlayers()) player.sendActionBar(alarm);
         }
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            Inventory inventory = player.getInventory();
-            for (int slot = 0; slot < inventory.getSize(); slot++) {
-                ItemStack item = inventory.getItem(slot);
-                if (plugin.getLegendaryId(item) != null) {
-                    setCloak(item, CloakPool.advance(cloak(item), carriedElapsed, cloakLimit(), false));
-                    inventory.setItem(slot, item);
-                }
-            }
-            ItemStack cursor = player.getOpenInventory().getCursor();
-            if (plugin.getLegendaryId(cursor) != null) {
-                setCloak(cursor, CloakPool.advance(cloak(cursor), carriedElapsed, cloakLimit(), false));
-                player.getOpenInventory().setCursor(cursor);
-            }
-        }
         if ((!stashes.isEmpty() || !pendingNotifications.isEmpty()) && !save()) {
             for (Stash stash : stashes.values()) closeViewers(stash);
-        }
-    }
-
-    private void updateCarriers() {
-        if (stashes.values().stream().noneMatch(stash -> stash.placed == null)) return;
-        Set<UUID> found = new HashSet<>();
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            for (ItemStack item : player.getInventory().getContents()) updateCarrier(item, player, found);
-            updateCarrier(player.getOpenInventory().getCursor(), player, found);
-        }
-        for (World world : Bukkit.getWorlds()) {
-            for (Item item : world.getEntitiesByClass(Item.class)) {
-                Stash stash = tokenStash(item.getItemStack());
-                if (stash != null && stash.placed == null && found.add(stash.owner)) {
-                    stash.carrier = null;
-                    stash.lastCarrierLocation = item.getLocation();
-                }
-            }
-        }
-        for (Stash stash : stashes.values()) {
-            if (stash.placed == null && !found.contains(stash.owner)
-                    && (stash.carrier == null || Bukkit.getPlayer(stash.carrier) != null)) {
-                stash.carrier = null;
-                stash.lastCarrierLocation = null;
-            }
-        }
-    }
-
-    private void updateCarrier(ItemStack item, Player player, Set<UUID> found) {
-        Stash stash = tokenStash(item);
-        if (stash != null && stash.placed == null && found.add(stash.owner)) {
-            stash.carrier = player.getUniqueId();
-            stash.lastCarrierLocation = player.getLocation();
         }
     }
 
@@ -649,41 +566,6 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         Bukkit.broadcast(Component.text("Stash breach completed at " + coordinates(location) + ".", NamedTextColor.RED));
     }
 
-    private long cloakLimit() {
-        Object value = plugin.getConfig().get("legendary.stash-cloak-minutes");
-        if (!(value instanceof Number number) || number.longValue() < 0
-                || number.longValue() > Long.MAX_VALUE / 60L) {
-            plugin.warnConfigOnce("legendary.stash-cloak-minutes", "Expected a non-negative number of minutes; using 960.");
-            return 960L * 60L;
-        }
-        return number.longValue() * 60L;
-    }
-
-    private long cloak(ItemStack item) {
-        Long seconds = item.getItemMeta().getPersistentDataContainer().get(cloakKey, PersistentDataType.LONG);
-        return seconds == null ? cloakLimit() : Math.max(0L, Math.min(cloakLimit(), seconds));
-    }
-
-    private void setCloak(ItemStack item, long seconds) {
-        ItemMeta meta = item.getItemMeta();
-        meta.getPersistentDataContainer().set(cloakKey, PersistentDataType.LONG, seconds);
-        item.setItemMeta(meta);
-    }
-
-    private void notifyCloakExpired(Stash stash, String id) {
-        UUID owner = stash.owner;
-        String configuredOwner = plugin.getConfig().getString("owners." + id);
-        if (configuredOwner != null) {
-            try {
-                owner = UUID.fromString(configuredOwner);
-            } catch (IllegalArgumentException exception) {
-                plugin.getLogger().warning("Invalid Legendary owner for " + id + ": " + configuredOwner);
-            }
-        }
-        LegendaryItem definition = plugin.getRegistry().getById(id);
-        notifyOwner(owner, "Your " + (definition == null ? id : definition.displayName()) + "'s stash cloak has expired.");
-    }
-
     private void notifyOwner(UUID owner, String message) {
         Player player = Bukkit.getPlayer(owner);
         if (player != null) player.sendMessage(Component.text(message, NamedTextColor.RED));
@@ -701,29 +583,18 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        updateCarriers();
         save();
     }
 
-    List<Target> targets() {
-        List<Target> targets = new ArrayList<>();
+    Map<String, String> legendaryDisplays() {
+        Map<String, String> displays = new HashMap<>();
         for (Stash stash : stashes.values()) {
             for (ItemStack item : stash.inventory.getContents()) {
                 String id = plugin.getLegendaryId(item);
-                if (id == null) continue;
-                long remaining = cloak(item);
-                if (remaining > 0) {
-                    targets.add(new Target(id, null, String.format("Hidden (%02d:%02d:%02d)",
-                            remaining / 3600, remaining / 60 % 60, remaining % 60)));
-                } else {
-                    Location location = stash.placed == null ? stash.lastCarrierLocation : stash.placed;
-                    String status = location == null ? "Stash location unknown"
-                            : (stash.placed == null ? "Carried at " : "Stashed at ") + coordinates(location);
-                    targets.add(new Target(id, location, status));
-                }
+                if (id != null) displays.put(id, "In " + stash.ownerName + "'s Stash Chest (legacy)");
             }
         }
-        return targets;
+        return displays;
     }
 
     boolean containsLegendary(String id) {
@@ -763,9 +634,6 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
                     UUID token = UUID.fromString(entry.getString("token"));
                     Stash stash = new Stash(owner, entry.getString("owner-name", key), token, newInventory(owner));
                     stash.placed = readLocation(entry.getConfigurationSection("placed"));
-                    stash.lastCarrierLocation = readLocation(entry.getConfigurationSection("carrier-location"));
-                    String carrier = entry.getString("carrier");
-                    if (carrier != null) stash.carrier = UUID.fromString(carrier);
                     stash.breachUntil = entry.getLong("breach-until");
                     ConfigurationSection contents = entry.getConfigurationSection("contents");
                     if (contents != null) {
@@ -780,9 +648,13 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             }
             ConfigurationSection messages = data.getConfigurationSection("notifications");
             if (messages != null) {
-                for (String key : messages.getKeys(false)) pendingNotifications.put(UUID.fromString(key), messages.getStringList(key));
+                for (String key : messages.getKeys(false)) {
+                    List<String> retained = messages.getStringList(key).stream()
+                            .filter(message -> !message.endsWith("'s stash cloak has expired."))
+                            .toList();
+                    if (!retained.isEmpty()) pendingNotifications.put(UUID.fromString(key), new ArrayList<>(retained));
+                }
             }
-            lastTick = data.getLong("last-tick", System.currentTimeMillis());
         } catch (IOException | org.bukkit.configuration.InvalidConfigurationException | IllegalArgumentException exception) {
             throw new IllegalStateException("Cannot load physical-stashes.yml; refusing to discard stash data.", exception);
         }
@@ -806,15 +678,12 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
 
     private boolean save() {
         YamlConfiguration data = new YamlConfiguration();
-        data.set("last-tick", lastTick);
         for (Stash stash : stashes.values()) {
             String path = "stashes." + stash.owner;
             data.set(path + ".owner-name", stash.ownerName);
             data.set(path + ".token", stash.token.toString());
-            data.set(path + ".carrier", stash.carrier == null ? null : stash.carrier.toString());
             data.set(path + ".breach-until", stash.breachUntil);
             writeLocation(data, path + ".placed", stash.placed);
-            writeLocation(data, path + ".carrier-location", stash.lastCarrierLocation);
             for (int slot = 0; slot < stash.inventory.getSize(); slot++) {
                 ItemStack item = stash.inventory.getItem(slot);
                 if (item != null && !item.getType().isAir()) {

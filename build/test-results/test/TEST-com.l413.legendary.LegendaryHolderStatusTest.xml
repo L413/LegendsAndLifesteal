@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.l413.legendary.LegendaryHolderStatusTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T00:16:15.557Z" hostname="THESHELF" time="0.02">
+  <properties/>
+  <testcase name="distinguishesUnforgedUnknownAndUnconfirmedOwners()" classname="com.l413.legendary.LegendaryHolderStatusTest" time="0.017"/>
+  <testcase name="showsObservedHolderOrGroundInsteadOfStaleOwner()" classname="com.l413.legendary.LegendaryHolderStatusTest" time="0.001"/>
+  <testcase name="identifiesExistingLegacyStashesWithoutReportingALocation()" classname="com.l413.legendary.LegendaryHolderStatusTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
