@@ -17,7 +17,7 @@ commands:
     usage: /charm
   stash:
     description: Open your placed Stash Chest remotely.
-    usage: /stash
+    usage: /stash [recover]
   unstash:
     description: Retrieve your stashed Legendary item.
     usage: /unstash

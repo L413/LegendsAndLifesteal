@@ -437,33 +437,27 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             if (entity instanceof Player player) {
                 refreshPlayerLegendaryItems(player);
             } else if (entity instanceof Item item) {
-                ItemStack stack = item.getItemStack();
-                refreshLegendaryStack(stack);
+                ItemStack stack = refreshLoadedItem(item.getItemStack());
                 item.setItemStack(stack);
             } else if (entity instanceof Trident trident) {
-                ItemStack stack = trident.getItemStack();
-                refreshLegendaryStack(stack);
+                ItemStack stack = refreshLoadedItem(trident.getItemStack());
                 trident.setItemStack(stack);
             } else if (entity instanceof Snowball snowball
                     && snowball.getPersistentDataContainer().has(shurikenProjectileKey, PersistentDataType.BYTE)) {
-                ItemStack stack = snowball.getItem();
-                refreshLegendaryStack(stack);
+                ItemStack stack = refreshLoadedItem(snowball.getItem());
                 snowball.setItem(stack);
             } else if (entity instanceof ItemFrame itemFrame) {
-                ItemStack stack = itemFrame.getItem();
-                refreshLegendaryStack(stack);
+                ItemStack stack = refreshLoadedItem(itemFrame.getItem());
                 itemFrame.setItem(stack);
             } else if (entity instanceof ArmorStand armorStand && armorStand.getEquipment() != null) {
                 ItemStack[] equipment = armorStand.getEquipment().getArmorContents();
                 for (int slot = 0; slot < equipment.length; slot++) {
-                    refreshLegendaryStack(equipment[slot]);
+                    equipment[slot] = refreshLoadedItem(equipment[slot]);
                 }
                 armorStand.getEquipment().setArmorContents(equipment);
-                ItemStack hand = armorStand.getEquipment().getItemInMainHand();
-                refreshLegendaryStack(hand);
+                ItemStack hand = refreshLoadedItem(armorStand.getEquipment().getItemInMainHand());
                 armorStand.getEquipment().setItemInMainHand(hand);
-                ItemStack offhand = armorStand.getEquipment().getItemInOffHand();
-                refreshLegendaryStack(offhand);
+                ItemStack offhand = refreshLoadedItem(armorStand.getEquipment().getItemInOffHand());
                 armorStand.getEquipment().setItemInOffHand(offhand);
             } else if (entity instanceof InventoryHolder holder) {
                 refreshInventory(holder.getInventory());
@@ -476,8 +470,10 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         refreshInventory(player.getEnderChest());
         charmManager.refreshEquippedModel(player);
         ItemStack cursor = player.getOpenInventory().getCursor();
-        if (lifestealManager.refreshHeartLore(cursor) | refreshSpecialItemModel(cursor)) {
-            player.getOpenInventory().setCursor(cursor);
+        boolean heartChanged = lifestealManager.refreshHeartLore(cursor);
+        ItemStack updated = refreshSpecialItem(cursor);
+        if (heartChanged || updated != null) {
+            player.getOpenInventory().setCursor(updated == null ? cursor : updated);
         }
     }
 
@@ -487,15 +483,15 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             if (getLegendaryId(stack) != null || lifestealManager.isHeart(stack)) {
                 refreshLegendaryStack(stack);
                 inventory.setItem(slot, stack);
-            } else if (refreshSpecialItemModel(stack)) {
-                inventory.setItem(slot, stack);
+            } else {
+                ItemStack updated = refreshSpecialItem(stack);
+                if (updated != null) inventory.setItem(slot, updated);
             }
         }
     }
 
     private void refreshLegendaryStack(ItemStack stack) {
         lifestealManager.refreshHeartLore(stack);
-        refreshSpecialItemModel(stack);
         String id = getLegendaryId(stack);
         LegendaryItem definition = id == null ? null : registry.getById(id);
         if (definition != null) {
@@ -507,14 +503,24 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         refreshLegendaryStack(stack);
     }
 
-    private boolean refreshSpecialItemModel(ItemStack stack) {
-        return charmManager.refreshItemModel(stack) || physicalStashes.refreshItemModel(stack);
+    private ItemStack refreshLoadedItem(ItemStack stack) {
+        ItemStack updated = refreshSpecialItem(stack);
+        if (updated != null) stack = updated;
+        refreshLegendaryStack(stack);
+        return stack;
+    }
+
+    private ItemStack refreshSpecialItem(ItemStack stack) {
+        ItemStack updated = charmManager.refreshItem(stack);
+        if (updated != null) return updated;
+        return physicalStashes.refreshItemModel(stack) ? stack : null;
     }
 
     void refreshSpecialItems(Inventory inventory) {
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
-            if (refreshSpecialItemModel(stack)) inventory.setItem(slot, stack);
+            ItemStack updated = refreshSpecialItem(stack);
+            if (updated != null) inventory.setItem(slot, updated);
         }
     }
 
@@ -522,7 +528,8 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         for (Player player : Bukkit.getOnlinePlayers()) {
             refreshSpecialItems(player.getInventory());
             ItemStack cursor = player.getOpenInventory().getCursor();
-            if (refreshSpecialItemModel(cursor)) player.getOpenInventory().setCursor(cursor);
+            ItemStack updated = refreshSpecialItem(cursor);
+            if (updated != null) player.getOpenInventory().setCursor(updated);
         }
     }
 
@@ -534,7 +541,8 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onSpecialItemSpawn(ItemSpawnEvent event) {
         ItemStack stack = event.getEntity().getItemStack();
-        if (refreshSpecialItemModel(stack)) event.getEntity().setItemStack(stack);
+        ItemStack updated = refreshSpecialItem(stack);
+        if (updated != null) event.getEntity().setItemStack(updated);
     }
 
     double getHeartRepairFraction() {

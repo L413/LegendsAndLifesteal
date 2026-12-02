@@ -10,8 +10,10 @@ Use `/tracker` to open a read-only grid of all Legendary items. Hover over an
 item to see its current holder, whether it is on the ground, or its last known
 owner when current possession cannot be confirmed. No coordinates are shown.
 
-Relic charms have their own persistent slot. Use `/charm` to equip, swap, or
-remove one, or right-click a charm to equip it directly. Warden's Heart adds
+Relic charms have their own persistent slot. Open `/charm` and click its center
+slot to equip, swap, or remove one, or right-click a charm in your hand to
+equip it directly. Equipping removes it from your hand; an equipped charm is
+returned there when swapping. Charms cannot stack or be placed. Warden's Heart adds
 two maximum hearts and reveals nearby sneaking opponents; Miner's Core grants
 Haste below Y=0 and additional armor toughness. Alchemist's Flask extends
 positive drink and splash potion effects, while Breeze Totem reduces projectile
@@ -62,6 +64,7 @@ console.
 | `/tracker` | Show the Legendary holder grid. |
 | `/charm` | Open the relic charm slot. |
 | `/stash` | Remotely open your placed Stash Chest when not combat-tagged or during a Blood Moon. |
+| `/stash recover` | Replace a lost unplaced or missing Stash Chest while preserving its contents. |
 | `/unstash` | Claim an old-format stash, if one exists. |
 | `/lifesteal` or `/lifesteal settings` | Open Lifesteal settings. |
 | `/lifesteal give` | Give yourself a Heart of Life. The alias `/lifesteal giveheart` is also accepted. |
@@ -101,7 +104,9 @@ If a placed Stash Chest block goes missing, its owner is notified and its
 contents remain saved. Creative deletion or unexpected removal of an unplaced
 chest item produces a warning if the token cannot be seen in loaded player
 inventories, open inventories, or dropped items. It may instead have been moved
-to storage or an unloaded area; no replacement is issued automatically.
+to storage or an unloaded area. Use `/stash recover` to get a replacement;
+this invalidates any old chest item. Recovery is blocked while the chest is
+still placed, during a breach, during Blood Moon, and while combat-tagged.
 
 Legendary items cannot be placed in a Stash Chest. Items stored before this
 change can still be removed; `/unstash` retrieves an old-format stash.

@@ -16,6 +16,7 @@ import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Item;
@@ -71,7 +72,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-final class PhysicalStashManager implements Listener, CommandExecutor {
+final class PhysicalStashManager implements Listener, CommandExecutor, TabCompleter {
     private static final long BREACH_MILLIS = 180_000L;
     private final LegendaryPlugin plugin;
     private final File file;
@@ -100,7 +101,7 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
     private static final class Stash {
         private final UUID owner;
         private final String ownerName;
-        private final UUID token;
+        private UUID token;
         private final Inventory inventory;
         private Location placed;
         private long breachUntil;
@@ -198,7 +199,7 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
 
     private Stash createStash(Player player) {
         if (stashes.containsKey(player.getUniqueId())) {
-            player.sendMessage(Component.text("You already have a Stash Chest.", NamedTextColor.RED));
+            player.sendMessage(Component.text("You already have a Stash Chest. If it is lost, use /stash recover.", NamedTextColor.RED));
             return null;
         }
         Stash stash = new Stash(player.getUniqueId(), player.getName(), UUID.randomUUID(), newInventory(player.getUniqueId()));
@@ -353,7 +354,7 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             sender.sendMessage(Component.text("Only players can use this command.", NamedTextColor.RED));
             return true;
         }
-        if (args.length != 0) return false;
+        if (args.length > 1 || (args.length == 1 && !args[0].equalsIgnoreCase("recover"))) return false;
         if (plugin.getServerEvents().isBloodMoonActive()) {
             player.sendMessage(Component.text("/stash is disabled during a Blood Moon.", NamedTextColor.RED));
             return true;
@@ -365,19 +366,69 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             return true;
         }
         Stash stash = stashes.get(player.getUniqueId());
+        if (args.length == 1) {
+            recover(player, stash);
+            return true;
+        }
         if (stash == null || stash.placed == null) {
             player.sendMessage(Component.text(stash != null && stash.tokenMayBeLost
-                    ? "Your Stash Chest item may have been lost or moved out of view."
+                    ? "Your Stash Chest item may have been lost. Use /stash recover to replace it."
                     : "Place your Stash Chest before using /stash.", NamedTextColor.RED));
         } else if (stash.breachUntil > 0) {
             player.sendMessage(Component.text("Your Stash Chest is being breached.", NamedTextColor.RED));
         } else if (stash.placed.getBlock().getType() != Material.ENDER_CHEST) {
-            player.sendMessage(Component.text("Your Stash Chest block is missing; contact an administrator.", NamedTextColor.RED));
+            player.sendMessage(Component.text("Your Stash Chest block is missing. Use /stash recover to replace it.", NamedTextColor.RED));
             plugin.getLogger().severe("Stash Chest block missing for " + stash.owner + " at " + stash.placed);
         } else {
             open(player, stash);
         }
         return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        return args.length == 1 && "recover".startsWith(args[0].toLowerCase(java.util.Locale.ROOT))
+                ? List.of("recover") : List.of();
+    }
+
+    private void recover(Player player, Stash stash) {
+        if (stash == null) {
+            player.sendMessage(Component.text("You have no saved Stash Chest to recover.", NamedTextColor.RED));
+            return;
+        }
+        if (stash.breachUntil > 0) {
+            player.sendMessage(Component.text("A Stash Chest cannot be recovered during a breach.", NamedTextColor.RED));
+            return;
+        }
+        if (stash.placed != null && stash.placed.getBlock().getType() == Material.ENDER_CHEST) {
+            player.sendMessage(Component.text("Your Stash Chest is still placed; break it before recovering it.", NamedTextColor.RED));
+            return;
+        }
+        if (player.getInventory().firstEmpty() < 0) {
+            player.sendMessage(Component.text("You need an empty inventory slot to recover your Stash Chest.", NamedTextColor.RED));
+            return;
+        }
+
+        closeViewers(stash);
+        UUID previousToken = stash.token;
+        Location previousLocation = stash.placed;
+        boolean previousLost = stash.tokenMayBeLost;
+        boolean previousMissing = stash.missingBlockReported;
+        stash.token = UUID.randomUUID();
+        stash.placed = null;
+        stash.tokenMayBeLost = false;
+        stash.missingBlockReported = false;
+        if (!save()) {
+            stash.token = previousToken;
+            stash.placed = previousLocation;
+            stash.tokenMayBeLost = previousLost;
+            stash.missingBlockReported = previousMissing;
+            player.sendMessage(Component.text("Could not save your recovered Stash Chest; the old token is still valid.", NamedTextColor.RED));
+            return;
+        }
+        player.getInventory().addItem(chestItem(stash)).values()
+                .forEach(item -> player.getWorld().dropItemNaturally(player.getLocation(), item));
+        player.sendMessage(Component.text("Stash Chest recovered. Its saved contents are unchanged; the old chest item is invalid.", NamedTextColor.GREEN));
     }
 
     private void open(Player player, Stash stash) {

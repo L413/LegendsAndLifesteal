@@ -1,5 +1,5 @@
 name: "LegendsAndLifesteal"
-version: 3.0.2
+version: 3.0.3
 main: com.l413.legendary.LegendaryPlugin
 api-version: '26.3'
 authors: [l413]
@@ -17,7 +17,7 @@ commands:
     usage: /charm
   stash:
     description: Open your placed Stash Chest remotely.
-    usage: /stash
+    usage: /stash [recover]
   unstash:
     description: Retrieve your stashed Legendary item.
     usage: /unstash

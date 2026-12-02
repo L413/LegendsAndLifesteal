@@ -17,8 +17,10 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -49,13 +51,12 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 final class CharmManager implements Listener, CommandExecutor {
-    private record CharmDefinition(String name, Material material) {}
-
-    private static final Map<String, CharmDefinition> CHARMS = Map.of(
-            "wardens_heart", new CharmDefinition("Warden's Heart", Material.ECHO_SHARD),
-            "miners_core", new CharmDefinition("Miner's Core", Material.ANCIENT_DEBRIS),
-            "alchemists_flask", new CharmDefinition("Alchemist's Flask", Material.BREWING_STAND),
-            "breeze_totem", new CharmDefinition("Breeze Totem", Material.BREEZE_ROD));
+    private static final Material CHARM_MATERIAL = Material.ECHO_SHARD;
+    private static final Map<String, String> CHARMS = Map.of(
+            "wardens_heart", "Warden's Heart",
+            "miners_core", "Miner's Core",
+            "alchemists_flask", "Alchemist's Flask",
+            "breeze_totem", "Breeze Totem");
     private static final Set<PotionEffectType> POSITIVE = Set.of(
             PotionEffectType.SPEED, PotionEffectType.HASTE, PotionEffectType.STRENGTH,
             PotionEffectType.JUMP_BOOST, PotionEffectType.REGENERATION, PotionEffectType.RESISTANCE,
@@ -71,6 +72,7 @@ final class CharmManager implements Listener, CommandExecutor {
     private final NamespacedKey toughnessKey;
     private final Set<UUID> flightGranted = new HashSet<>();
     private final Set<UUID> replacingEffects = new HashSet<>();
+    private final Set<UUID> equippedThisTick = new HashSet<>();
     private final Map<UUID, Long> jumpCooldowns = new HashMap<>();
     private final Map<UUID, ItemStack> equippedCache = new HashMap<>();
 
@@ -129,10 +131,10 @@ final class CharmManager implements Listener, CommandExecutor {
     }
 
     ItemStack createItem(String id) {
-        CharmDefinition definition = Objects.requireNonNull(CHARMS.get(id), "Unknown charm: " + id);
-        ItemStack item = new ItemStack(definition.material());
+        String name = Objects.requireNonNull(CHARMS.get(id), "Unknown charm: " + id);
+        ItemStack item = new ItemStack(CHARM_MATERIAL);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(definition.name(), NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, id);
         item.setItemMeta(meta);
         item.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
@@ -140,13 +142,17 @@ final class CharmManager implements Listener, CommandExecutor {
         return item;
     }
 
-    boolean refreshItemModel(ItemStack item) {
+    ItemStack refreshItem(ItemStack item) {
         String id = kind(item);
-        if (id == null) return false;
+        if (id == null) return null;
         NamespacedKey model = new NamespacedKey("legendary", id);
-        if (model.equals(item.getData(DataComponentTypes.ITEM_MODEL))) return false;
-        item.setData(DataComponentTypes.ITEM_MODEL, model);
-        return true;
+        if (item.getType() == CHARM_MATERIAL
+                && model.equals(item.getData(DataComponentTypes.ITEM_MODEL))
+                && Integer.valueOf(1).equals(item.getData(DataComponentTypes.MAX_STACK_SIZE))) return null;
+        ItemStack updated = item.getType() == CHARM_MATERIAL ? item.clone() : item.withType(CHARM_MATERIAL);
+        updated.setData(DataComponentTypes.ITEM_MODEL, model);
+        updated.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
+        return updated;
     }
 
     private String kind(ItemStack item) {
@@ -170,7 +176,9 @@ final class CharmManager implements Listener, CommandExecutor {
                 equippedCache.put(playerId, null);
                 return null;
             }
-            if (refreshItemModel(item)) {
+            ItemStack updated = refreshItem(item);
+            if (updated != null) {
+                item = updated;
                 player.getPersistentDataContainer().set(equippedKey, PersistentDataType.BYTE_ARRAY, item.serializeAsBytes());
             }
             equippedCache.put(playerId, item);
@@ -235,6 +243,8 @@ final class CharmManager implements Listener, CommandExecutor {
                 && equipped(player) == null) return;
         ItemStack previous = equipped(player);
         ItemStack next = cursor == null || cursor.getType().isAir() ? null : cursor.clone();
+        ItemStack updated = refreshItem(next);
+        if (updated != null) next = updated;
         setEquipped(player, next);
         holder.inventory.setItem(4, next);
         event.getView().setCursor(previous);
@@ -246,23 +256,41 @@ final class CharmManager implements Listener, CommandExecutor {
                 && event.getRawSlots().stream().anyMatch(slot -> slot < 9)) event.setCancelled(true);
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         ItemStack item = event.getItem();
         if (kind(item) == null || event.getHand() == null) return;
+        if (event.useItemInHand() == Event.Result.DENY
+                || (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY)) return;
         event.setCancelled(true);
         Player player = event.getPlayer();
+        if (equippedThisTick.contains(player.getUniqueId())) return;
         ItemStack previous = equipped(player);
-        if (player.getPersistentDataContainer().has(equippedKey, PersistentDataType.BYTE_ARRAY) && previous == null) return;
+        if (player.getPersistentDataContainer().has(equippedKey, PersistentDataType.BYTE_ARRAY) && previous == null) {
+            player.sendMessage(Component.text("Your equipped charm data is invalid; contact an administrator.", NamedTextColor.RED));
+            return;
+        }
         if (item.getAmount() != 1) {
             player.sendMessage(Component.text("Separate the charm before equipping it.", NamedTextColor.RED));
             return;
         }
-        setEquipped(player, item.clone());
+        ItemStack updated = refreshItem(item);
+        setEquipped(player, updated == null ? item.clone() : updated);
         if (event.getHand() == EquipmentSlot.HAND) player.getInventory().setItemInMainHand(previous);
         else player.getInventory().setItemInOffHand(previous);
+        UUID playerId = player.getUniqueId();
+        equippedThisTick.add(playerId);
+        Bukkit.getScheduler().runTask(plugin, () -> equippedThisTick.remove(playerId));
         player.sendMessage(Component.text("Relic charm equipped.", NamedTextColor.GREEN));
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPlace(BlockPlaceEvent event) {
+        if (kind(event.getItemInHand()) != null) {
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(Component.text("Relic charms cannot be placed.", NamedTextColor.RED));
+        }
     }
 
     void tick() {
@@ -378,6 +406,7 @@ final class CharmManager implements Listener, CommandExecutor {
     public void onQuit(PlayerQuitEvent event) {
         releaseFlight(event.getPlayer());
         equippedCache.remove(event.getPlayer().getUniqueId());
+        equippedThisTick.remove(event.getPlayer().getUniqueId());
     }
 
     void shutdown() {
