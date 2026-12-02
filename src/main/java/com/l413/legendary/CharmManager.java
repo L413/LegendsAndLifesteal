@@ -43,12 +43,19 @@ import org.bukkit.scoreboard.Team;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 final class CharmManager implements Listener, CommandExecutor {
-    private static final Set<String> CHARMS = Set.of("wardens_heart", "miners_core", "alchemists_flask", "breeze_totem");
+    private record CharmDefinition(String name, Material material) {}
+
+    private static final Map<String, CharmDefinition> CHARMS = Map.of(
+            "wardens_heart", new CharmDefinition("Warden's Heart", Material.ECHO_SHARD),
+            "miners_core", new CharmDefinition("Miner's Core", Material.ANCIENT_DEBRIS),
+            "alchemists_flask", new CharmDefinition("Alchemist's Flask", Material.BREWING_STAND),
+            "breeze_totem", new CharmDefinition("Breeze Totem", Material.BREEZE_ROD));
     private static final Set<PotionEffectType> POSITIVE = Set.of(
             PotionEffectType.SPEED, PotionEffectType.HASTE, PotionEffectType.STRENGTH,
             PotionEffectType.JUMP_BOOST, PotionEffectType.REGENERATION, PotionEffectType.RESISTANCE,
@@ -85,25 +92,25 @@ final class CharmManager implements Listener, CommandExecutor {
     }
 
     void registerRecipes() {
-        register("wardens_heart", "Warden's Heart", Material.ECHO_SHARD, recipe -> {
+        register("wardens_heart", recipe -> {
             recipe.shape("ESE", "SDS", "ESE");
             recipe.setIngredient('E', Material.ECHO_SHARD);
             recipe.setIngredient('S', Material.SCULK_CATALYST);
             recipe.setIngredient('D', Material.DIAMOND);
         });
-        register("miners_core", "Miner's Core", Material.ANCIENT_DEBRIS, recipe -> {
+        register("miners_core", recipe -> {
             recipe.shape("ADA", "DND", "ADA");
             recipe.setIngredient('A', Material.ANCIENT_DEBRIS);
             recipe.setIngredient('D', Material.DEEPSLATE_DIAMOND_ORE);
             recipe.setIngredient('N', Material.NETHERITE_INGOT);
         });
-        register("alchemists_flask", "Alchemist's Flask", Material.BREWING_STAND, recipe -> {
+        register("alchemists_flask", recipe -> {
             recipe.shape("GBG", "BSB", "GBG");
             recipe.setIngredient('G', Material.GOLDEN_APPLE);
             recipe.setIngredient('B', Material.BLAZE_ROD);
             recipe.setIngredient('S', Material.BREWING_STAND);
         });
-        register("breeze_totem", "Breeze Totem", Material.BREEZE_ROD, recipe -> {
+        register("breeze_totem", recipe -> {
             recipe.shape("RFR", "FWF", "RFR");
             recipe.setIngredient('R', Material.BREEZE_ROD);
             recipe.setIngredient('F', Material.FEATHER);
@@ -111,22 +118,31 @@ final class CharmManager implements Listener, CommandExecutor {
         });
     }
 
-    private void register(String id, String name, Material material, Consumer<ShapedRecipe> fallback) {
+    private void register(String id, Consumer<ShapedRecipe> fallback) {
         NamespacedKey key = new NamespacedKey(plugin, "craft_" + id);
         Bukkit.removeRecipe(key);
-        ItemStack item = new ItemStack(material);
+        LegendaryRegistry.registerConfiguredRecipe(plugin, key, createItem(id), id, fallback);
+    }
+
+    Set<String> itemIds() {
+        return CHARMS.keySet();
+    }
+
+    ItemStack createItem(String id) {
+        CharmDefinition definition = Objects.requireNonNull(CHARMS.get(id), "Unknown charm: " + id);
+        ItemStack item = new ItemStack(definition.material());
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(Component.text(definition.name(), NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, id);
         item.setItemMeta(meta);
         item.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
-        LegendaryRegistry.registerConfiguredRecipe(plugin, key, item, id, fallback);
+        return item;
     }
 
     private String kind(ItemStack item) {
         if (item == null || !item.hasItemMeta()) return null;
         String id = item.getItemMeta().getPersistentDataContainer().get(kindKey, PersistentDataType.STRING);
-        return id != null && CHARMS.contains(id) ? id : null;
+        return id != null && CHARMS.containsKey(id) ? id : null;
     }
 
     private ItemStack equipped(Player player) {

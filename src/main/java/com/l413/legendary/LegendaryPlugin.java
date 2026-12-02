@@ -324,7 +324,7 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
                     }
                 }
                 if (args.length == 2 && "give".equalsIgnoreCase(args[0])) {
-                    return registry.getAll().stream().map(LegendaryItem::id).toList();
+                    return giveItemIds();
                 }
                 return List.of();
             }
@@ -576,9 +576,22 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             source.getSender().sendMessage(Component.text("Usage: /legendary give <item_id> (players only)", NamedTextColor.RED));
             return;
         }
-        LegendaryItem item = registry.getById(args[1].toLowerCase());
+        String id = args[1].toLowerCase(java.util.Locale.ROOT);
+        if ("stash_chest".equals(id)) {
+            physicalStashes.giveStashChest(player);
+            return;
+        }
+        if (charmManager.itemIds().contains(id) || "breach_key".equals(id)) {
+            ItemStack special = "breach_key".equals(id)
+                    ? physicalStashes.breachKeyItem() : charmManager.createItem(id);
+            player.getInventory().addItem(special).values()
+                    .forEach(stack -> player.getWorld().dropItemNaturally(player.getLocation(), stack));
+            player.sendMessage(Component.text("Gave " + id + ".", NamedTextColor.GREEN));
+            return;
+        }
+        LegendaryItem item = registry.getById(id);
         if (item == null) {
-            String available = registry.getAll().stream().map(LegendaryItem::id).collect(Collectors.joining(", "));
+            String available = String.join(", ", giveItemIds());
             source.getSender().sendMessage(Component.text("Unknown item ID. Available IDs: " + available, NamedTextColor.RED));
             return;
         }
@@ -589,6 +602,14 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
         Map<Integer, ItemStack> overflow = player.getInventory().addItem(item.createItemStack(this));
         overflow.values().forEach(stack -> player.getWorld().dropItemNaturally(player.getLocation(), stack));
         player.sendMessage(Component.text("Gave " + item.displayName() + " (" + item.id() + ").", NamedTextColor.GREEN));
+    }
+
+    private List<String> giveItemIds() {
+        List<String> ids = new ArrayList<>(registry.getAll().stream().map(LegendaryItem::id).toList());
+        ids.addAll(charmManager.itemIds().stream().sorted().toList());
+        ids.add("stash_chest");
+        ids.add("breach_key");
+        return ids;
     }
 
     public void trackDroppedLegendary(Item item) {

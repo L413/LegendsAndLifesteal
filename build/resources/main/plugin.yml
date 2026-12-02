@@ -1,5 +1,5 @@
 name: "LegendsAndLifesteal"
-version: 3.0.0
+version: 3.0.1
 main: com.l413.legendary.LegendaryPlugin
 api-version: '26.3'
 authors: [l413]

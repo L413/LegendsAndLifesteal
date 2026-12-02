@@ -129,7 +129,7 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             recipe.setIngredient('D', Material.DIAMOND);
             recipe.setIngredient('C', Material.ENDER_CHEST);
         });
-        register("breach_key", createItem("breach_key", "Breach Key", Material.TRIPWIRE_HOOK), recipe -> {
+        register("breach_key", breachKeyItem(), recipe -> {
             recipe.shape("ENE", "NTN", "ENE");
             recipe.setIngredient('E', Material.ECHO_SHARD);
             recipe.setIngredient('N', Material.NETHERITE_INGOT);
@@ -162,6 +162,36 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
                 .decoration(TextDecoration.ITALIC, false)));
         item.setItemMeta(meta);
         return item;
+    }
+
+    ItemStack breachKeyItem() {
+        return createItem("breach_key", "Breach Key", Material.TRIPWIRE_HOOK);
+    }
+
+    void giveStashChest(Player player) {
+        if (player.getInventory().firstEmpty() < 0) {
+            player.sendMessage(Component.text("You need an empty inventory slot for a Stash Chest.", NamedTextColor.RED));
+            return;
+        }
+        Stash stash = createStash(player);
+        if (stash == null) return;
+        player.getInventory().addItem(chestItem(stash));
+        player.sendMessage(Component.text("Your owner-bound Stash Chest has been given to you.", NamedTextColor.GREEN));
+    }
+
+    private Stash createStash(Player player) {
+        if (stashes.containsKey(player.getUniqueId())) {
+            player.sendMessage(Component.text("You already have a Stash Chest.", NamedTextColor.RED));
+            return null;
+        }
+        Stash stash = new Stash(player.getUniqueId(), player.getName(), UUID.randomUUID(), newInventory(player.getUniqueId()));
+        stashes.put(stash.owner, stash);
+        if (!save()) {
+            stashes.remove(stash.owner);
+            player.sendMessage(Component.text("Could not save your Stash Chest; it was not created.", NamedTextColor.RED));
+            return null;
+        }
+        return stash;
     }
 
     private String itemKind(ItemStack item) {
@@ -198,23 +228,14 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             player.sendMessage(Component.text("Left-click to craft one Stash Chest with an empty inventory slot.", NamedTextColor.RED));
             return;
         }
-        if (stashes.containsKey(player.getUniqueId())) {
-            player.sendMessage(Component.text("You already have a Stash Chest.", NamedTextColor.RED));
-            return;
-        }
         for (ItemStack ingredient : event.getInventory().getMatrix()) {
             if (plugin.getLegendaryId(ingredient) != null || "stash_chest".equals(itemKind(ingredient))) {
                 player.sendMessage(Component.text("Special items cannot be used to craft a Stash Chest.", NamedTextColor.RED));
                 return;
             }
         }
-        Stash stash = new Stash(player.getUniqueId(), player.getName(), UUID.randomUUID(), newInventory(player.getUniqueId()));
-        stashes.put(stash.owner, stash);
-        if (!save()) {
-            stashes.remove(stash.owner);
-            player.sendMessage(Component.text("Could not save your Stash Chest; crafting was cancelled.", NamedTextColor.RED));
-            return;
-        }
+        Stash stash = createStash(player);
+        if (stash == null) return;
         ItemStack[] matrix = event.getInventory().getMatrix();
         List<ItemStack> remainders = new ArrayList<>();
         for (int i = 0; i < matrix.length; i++) {

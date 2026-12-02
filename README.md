@@ -68,7 +68,7 @@ console.
 | `/lifesteal set <player> <hearts\|reset>` | Set an online or previously seen player's maximum health in full hearts, or reset it to the configured starting value. `/lifesteal sethearts` is also accepted. |
 | `/extract <items>` | Extract the specified number of Heart of Life items. Each item costs `lifesteal.extract-cost-hearts` full hearts. You must retain at least one full heart or the configured minimum, whichever is higher. |
 | `/legendary settings` | Open settings for carry rule and logout behavior. |
-| `/legendary give <item_id>` | Claim and give yourself an unclaimed legendary item. |
+| `/legendary give <item_id>` | Give yourself a custom item, or claim an unclaimed legendary item. Players only. |
 | `/legendary destroyall` | Remove all legendary items and release their one-of-one claims. |
 | `/legendary reload` | Reload `config.yml`, merge missing defaults, and rebuild recipes. |
 | `/legendary event bloodmoon [start\|stop]` | Start or stop a Blood Moon; omitting the action starts it. |
@@ -76,7 +76,11 @@ console.
 
 Item IDs accepted by `/legendary give`:
 `astral_sovereign`, `mjolnir`, `storm_shuriken`, `astral_helmet`,
-`astral_chestplate`, `astral_excavator`, `astral_leggings`, and `astral_boots`.
+`astral_chestplate`, `astral_excavator`, `astral_leggings`, `astral_boots`,
+`wardens_heart`, `miners_core`, `alchemists_flask`, `breeze_totem`,
+`stash_chest`, and `breach_key`. A given Stash Chest binds to the player and
+requires an empty inventory slot; players with an existing Stash Chest cannot
+receive another.
 
 Set `lifesteal.extract-enabled: true` in `config.yml` to allow player heart
 extraction; set it to `false` to disable `/extract`. Apply the change with
