@@ -97,6 +97,12 @@ return it. Only a placed chest can be opened with `/stash`, which is blocked
 while combat-tagged or during a Blood Moon. The chest is protected from hoppers,
 pistons and explosions.
 
+If a placed Stash Chest block goes missing, its owner is notified and its
+contents remain saved. Creative deletion or unexpected removal of an unplaced
+chest item produces a warning if the token cannot be seen in loaded player
+inventories, open inventories, or dropped items. It may instead have been moved
+to storage or an unloaded area; no replacement is issued automatically.
+
 Legendary items cannot be placed in a Stash Chest. Items stored before this
 change can still be removed; `/unstash` retrieves an old-format stash.
 
@@ -347,11 +353,8 @@ lists the item definitions in the selected pack. A standalone PNG replaces the
 target model's primary texture without replacing its geometry. The importer
 rebuilds the ZIP alongside the selected pack folder.
 
-Item definitions and models are provided for the four relic charms, Stash
-Chest item, and Breach Key. Add `wardens_heart.png`, `miners_core.png`,
-`alchemists_flask.png`, `breeze_totem.png`, `stash_chest.png`, and
-`breach_key.png` to `assets/legendary/textures/item/`. The plugin does not yet
-assign these items custom model keys, so adding PNGs alone will not change
-their vanilla appearances. The placed Stash Chest is an ordinary Ender Chest
-block; changing its vanilla block texture would affect every Ender Chest, not
-just Stash Chests.
+The four relic charms, Stash Chest item, and Breach Key use their matching
+`legendary:` item models. Rebuild and reload the resource pack after changing
+their PNGs or models. Existing items are updated as they are loaded or accessed.
+The placed Stash Chest is an ordinary Ender Chest block; changing its vanilla
+block texture would affect every Ender Chest, not just Stash Chests.

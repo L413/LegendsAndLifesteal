@@ -28,6 +28,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Inventory;
@@ -106,11 +108,13 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
         registerCommands();
         refreshAllLoadedLegendaryItems();
+        physicalStashes.refreshStoredItems();
         removeOldTrackerDisplays();
 
         Bukkit.getScheduler().runTaskTimer(this, this::applyLegendaryOverloadPenalty, 20L, 20L);
         Bukkit.getScheduler().runTaskTimer(this, this.astralArmor::tick, 1L, 1L);
         Bukkit.getScheduler().runTaskTimer(this, this.charmManager::tick, 1L, 20L);
+        Bukkit.getScheduler().runTaskTimer(this, this::refreshOnlineSpecialItems, 20L, 20L);
 
         getLogger().info("Legends and Lifesteal enabled with " + registry.getAll().size() + " legendary item(s).");
     }
@@ -470,8 +474,9 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
     private void refreshPlayerLegendaryItems(Player player) {
         refreshInventory(player.getInventory());
         refreshInventory(player.getEnderChest());
+        charmManager.refreshEquippedModel(player);
         ItemStack cursor = player.getOpenInventory().getCursor();
-        if (lifestealManager.refreshHeartLore(cursor)) {
+        if (lifestealManager.refreshHeartLore(cursor) | refreshSpecialItemModel(cursor)) {
             player.getOpenInventory().setCursor(cursor);
         }
     }
@@ -482,12 +487,15 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
             if (getLegendaryId(stack) != null || lifestealManager.isHeart(stack)) {
                 refreshLegendaryStack(stack);
                 inventory.setItem(slot, stack);
+            } else if (refreshSpecialItemModel(stack)) {
+                inventory.setItem(slot, stack);
             }
         }
     }
 
     private void refreshLegendaryStack(ItemStack stack) {
         lifestealManager.refreshHeartLore(stack);
+        refreshSpecialItemModel(stack);
         String id = getLegendaryId(stack);
         LegendaryItem definition = id == null ? null : registry.getById(id);
         if (definition != null) {
@@ -497,6 +505,36 @@ public class LegendaryPlugin extends JavaPlugin implements Listener {
 
     public void refreshLegendaryItemStack(ItemStack stack) {
         refreshLegendaryStack(stack);
+    }
+
+    private boolean refreshSpecialItemModel(ItemStack stack) {
+        return charmManager.refreshItemModel(stack) || physicalStashes.refreshItemModel(stack);
+    }
+
+    void refreshSpecialItems(Inventory inventory) {
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (refreshSpecialItemModel(stack)) inventory.setItem(slot, stack);
+        }
+    }
+
+    private void refreshOnlineSpecialItems() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            refreshSpecialItems(player.getInventory());
+            ItemStack cursor = player.getOpenInventory().getCursor();
+            if (refreshSpecialItemModel(cursor)) player.getOpenInventory().setCursor(cursor);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryOpen(InventoryOpenEvent event) {
+        refreshSpecialItems(event.getInventory());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSpecialItemSpawn(ItemSpawnEvent event) {
+        ItemStack stack = event.getEntity().getItemStack();
+        if (refreshSpecialItemModel(stack)) event.getEntity().setItemStack(stack);
     }
 
     double getHeartRepairFraction() {

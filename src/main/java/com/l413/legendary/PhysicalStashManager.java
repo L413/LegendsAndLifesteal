@@ -41,6 +41,7 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryCreativeEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
@@ -103,6 +104,8 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         private final Inventory inventory;
         private Location placed;
         private long breachUntil;
+        private boolean missingBlockReported;
+        private boolean tokenMayBeLost;
 
         private Stash(UUID owner, String ownerName, UUID token, Inventory inventory) {
             this.owner = owner;
@@ -149,8 +152,22 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, kind);
         item.setItemMeta(meta);
+        item.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("legendary", kind));
         if (kind.equals("stash_chest")) item.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
         return item;
+    }
+
+    boolean refreshItemModel(ItemStack item) {
+        String kind = itemKind(item);
+        if (!"stash_chest".equals(kind) && !"breach_key".equals(kind)) return false;
+        NamespacedKey model = new NamespacedKey("legendary", kind);
+        if (model.equals(item.getData(DataComponentTypes.ITEM_MODEL))) return false;
+        item.setData(DataComponentTypes.ITEM_MODEL, model);
+        return true;
+    }
+
+    void refreshStoredItems() {
+        for (Stash stash : stashes.values()) plugin.refreshSpecialItems(stash.inventory);
     }
 
     private ItemStack chestItem(Stash stash) {
@@ -293,7 +310,11 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         if (event.isCancelled()) {
             stash.placed = null;
             save();
-        } else if (event.getPlayer().getGameMode() == GameMode.CREATIVE) {
+        } else {
+            stash.tokenMayBeLost = false;
+            stash.missingBlockReported = false;
+            save();
+            if (event.getPlayer().getGameMode() != GameMode.CREATIVE) return;
             ItemStack item = event.getHand() == EquipmentSlot.HAND
                     ? event.getPlayer().getInventory().getItemInMainHand()
                     : event.getPlayer().getInventory().getItemInOffHand();
@@ -345,7 +366,9 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         }
         Stash stash = stashes.get(player.getUniqueId());
         if (stash == null || stash.placed == null) {
-            player.sendMessage(Component.text("Place your Stash Chest before using /stash.", NamedTextColor.RED));
+            player.sendMessage(Component.text(stash != null && stash.tokenMayBeLost
+                    ? "Your Stash Chest item may have been lost or moved out of view."
+                    : "Place your Stash Chest before using /stash.", NamedTextColor.RED));
         } else if (stash.breachUntil > 0) {
             player.sendMessage(Component.text("Your Stash Chest is being breached.", NamedTextColor.RED));
         } else if (stash.placed.getBlock().getType() != Material.ENDER_CHEST) {
@@ -459,6 +482,48 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         if (event.getInventory().getHolder() instanceof StashHolder) save();
     }
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCreativeInventory(InventoryCreativeEvent event) {
+        Stash oldSlot = tokenStash(event.getCurrentItem());
+        Stash oldCursor = tokenStash(event.getView().getCursor());
+        Stash replacement = tokenStash(event.getCursor());
+        if (oldSlot != null && oldSlot != replacement) checkPossibleTokenLoss(oldSlot);
+        if (oldCursor != null && oldCursor != oldSlot && oldCursor != replacement) checkPossibleTokenLoss(oldCursor);
+    }
+
+    private void checkPossibleTokenLoss(Stash stash) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (stashes.get(stash.owner) != stash || stash.placed != null) return;
+            if (tokenVisible(stash)) {
+                stash.tokenMayBeLost = false;
+                return;
+            }
+            if (!stash.tokenMayBeLost) {
+                stash.tokenMayBeLost = true;
+                notifyOwner(stash.owner, "Your Stash Chest item may have been destroyed or moved out of view. Its contents are still saved.");
+                save();
+            }
+        });
+    }
+
+    private boolean tokenVisible(Stash stash) {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            for (ItemStack item : player.getInventory().getContents()) {
+                if (tokenStash(item) == stash) return true;
+            }
+            if (tokenStash(player.getOpenInventory().getCursor()) == stash) return true;
+            for (ItemStack item : player.getOpenInventory().getTopInventory().getContents()) {
+                if (tokenStash(item) == stash) return true;
+            }
+        }
+        for (World world : Bukkit.getWorlds()) {
+            for (Item item : world.getEntitiesByClass(Item.class)) {
+                if (tokenStash(item.getItemStack()) == stash) return true;
+            }
+        }
+        return false;
+    }
+
     private Stash at(Block block) {
         Location location = block.getLocation();
         for (Stash stash : stashes.values()) {
@@ -503,9 +568,17 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
 
     @EventHandler
     public void onItemRemoved(EntityRemoveEvent event) {
-        if (event.getCause() != EntityRemoveEvent.Cause.OUT_OF_WORLD || !(event.getEntity() instanceof Item item)) return;
+        if (!(event.getEntity() instanceof Item item)) return;
         Stash stash = tokenStash(item.getItemStack());
         if (stash == null || stash.placed != null) return;
+        if (event.getCause() == EntityRemoveEvent.Cause.PLUGIN
+                || event.getCause() == EntityRemoveEvent.Cause.DISCARD
+                || event.getCause() == EntityRemoveEvent.Cause.DEATH
+                || event.getCause() == EntityRemoveEvent.Cause.DESPAWN) {
+            checkPossibleTokenLoss(stash);
+            return;
+        }
+        if (event.getCause() != EntityRemoveEvent.Cause.OUT_OF_WORLD) return;
         Location destination = item.getWorld().getSpawnLocation();
         ItemStack stack = item.getItemStack().clone();
         Bukkit.getScheduler().runTask(plugin, () -> destination.getWorld().dropItemNaturally(destination, stack));
@@ -542,6 +615,20 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
         long now = System.currentTimeMillis();
         List<Component> alarms = new ArrayList<>();
         for (Stash stash : new ArrayList<>(stashes.values())) {
+            if (stash.placed != null && stash.placed.getWorld().isChunkLoaded(
+                    stash.placed.getBlockX() >> 4, stash.placed.getBlockZ() >> 4)) {
+                boolean missing = stash.placed.getBlock().getType() != Material.ENDER_CHEST;
+                if (missing && !stash.missingBlockReported) {
+                    stash.missingBlockReported = true;
+                    notifyOwner(stash.owner, "Your placed Stash Chest block is missing. Its contents are still saved.");
+                    plugin.getLogger().warning("Stash Chest block missing for " + stash.owner + " at " + stash.placed);
+                } else if (!missing) {
+                    stash.missingBlockReported = false;
+                }
+            }
+            if (stash.tokenMayBeLost && stash.placed == null && tokenVisible(stash)) {
+                stash.tokenMayBeLost = false;
+            }
             if (stash.breachUntil > 0) {
                 if (now >= stash.breachUntil) finishBreach(stash);
                 else {
@@ -656,6 +743,8 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
                     Stash stash = new Stash(owner, entry.getString("owner-name", key), token, newInventory(owner));
                     stash.placed = readLocation(entry.getConfigurationSection("placed"));
                     stash.breachUntil = entry.getLong("breach-until");
+                    stash.missingBlockReported = entry.getBoolean("missing-block-reported");
+                    stash.tokenMayBeLost = entry.getBoolean("token-may-be-lost");
                     ConfigurationSection contents = entry.getConfigurationSection("contents");
                     if (contents != null) {
                         for (String slot : contents.getKeys(false)) {
@@ -704,6 +793,8 @@ final class PhysicalStashManager implements Listener, CommandExecutor {
             data.set(path + ".owner-name", stash.ownerName);
             data.set(path + ".token", stash.token.toString());
             data.set(path + ".breach-until", stash.breachUntil);
+            data.set(path + ".missing-block-reported", stash.missingBlockReported);
+            data.set(path + ".token-may-be-lost", stash.tokenMayBeLost);
             writeLocation(data, path + ".placed", stash.placed);
             for (int slot = 0; slot < stash.inventory.getSize(); slot++) {
                 ItemStack item = stash.inventory.getItem(slot);

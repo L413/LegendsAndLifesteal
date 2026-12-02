@@ -136,7 +136,17 @@ final class CharmManager implements Listener, CommandExecutor {
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, id);
         item.setItemMeta(meta);
         item.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
+        item.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("legendary", id));
         return item;
+    }
+
+    boolean refreshItemModel(ItemStack item) {
+        String id = kind(item);
+        if (id == null) return false;
+        NamespacedKey model = new NamespacedKey("legendary", id);
+        if (model.equals(item.getData(DataComponentTypes.ITEM_MODEL))) return false;
+        item.setData(DataComponentTypes.ITEM_MODEL, model);
+        return true;
     }
 
     private String kind(ItemStack item) {
@@ -160,6 +170,9 @@ final class CharmManager implements Listener, CommandExecutor {
                 equippedCache.put(playerId, null);
                 return null;
             }
+            if (refreshItemModel(item)) {
+                player.getPersistentDataContainer().set(equippedKey, PersistentDataType.BYTE_ARRAY, item.serializeAsBytes());
+            }
             equippedCache.put(playerId, item);
             return item;
         } catch (IllegalArgumentException exception) {
@@ -171,6 +184,10 @@ final class CharmManager implements Listener, CommandExecutor {
 
     boolean hasCharm(Player player, String id) {
         return id.equals(kind(equipped(player)));
+    }
+
+    void refreshEquippedModel(Player player) {
+        equipped(player);
     }
 
     private void setEquipped(Player player, ItemStack item) {
