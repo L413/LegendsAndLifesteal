@@ -42,8 +42,10 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scoreboard.Team;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -52,11 +54,23 @@ import java.util.function.Consumer;
 
 final class CharmManager implements Listener, CommandExecutor {
     private static final Material CHARM_MATERIAL = Material.ECHO_SHARD;
-    private static final Map<String, String> CHARMS = Map.of(
-            "wardens_heart", "Warden's Heart",
-            "miners_core", "Miner's Core",
-            "alchemists_flask", "Alchemist's Flask",
-            "breeze_totem", "Breeze Totem");
+    private static final int LORE_VERSION = 1;
+    private record CharmDefinition(String name, List<String> abilities) {}
+
+    private static final Map<String, CharmDefinition> CHARMS = Map.of(
+            "wardens_heart", new CharmDefinition("Warden's Heart", List.of(
+                    "+2 maximum hearts while equipped.",
+                    "Sneaking enemy players glow within 10 blocks.")),
+            "miners_core", new CharmDefinition("Miner's Core", List.of(
+                    "Haste I while below Y=0.",
+                    "+15% armor toughness while equipped.")),
+            "alchemists_flask", new CharmDefinition("Alchemist's Flask", List.of(
+                    "+35% duration for positive potion effects",
+                    "from drinking or splash potions.")),
+            "breeze_totem", new CharmDefinition("Breeze Totem", List.of(
+                    "20% less projectile and explosion damage.",
+                    "Double jump in survival or adventure.",
+                    "Double-jump cooldown: 12 seconds.")));
     private static final Set<PotionEffectType> POSITIVE = Set.of(
             PotionEffectType.SPEED, PotionEffectType.HASTE, PotionEffectType.STRENGTH,
             PotionEffectType.JUMP_BOOST, PotionEffectType.REGENERATION, PotionEffectType.RESISTANCE,
@@ -68,6 +82,7 @@ final class CharmManager implements Listener, CommandExecutor {
     private final LegendaryPlugin plugin;
     private final NamespacedKey kindKey;
     private final NamespacedKey equippedKey;
+    private final NamespacedKey loreVersionKey;
     private final NamespacedKey healthKey;
     private final NamespacedKey toughnessKey;
     private final Set<UUID> flightGranted = new HashSet<>();
@@ -89,6 +104,7 @@ final class CharmManager implements Listener, CommandExecutor {
         this.plugin = plugin;
         kindKey = new NamespacedKey(plugin, "relic_charm");
         equippedKey = new NamespacedKey(plugin, "equipped_charm");
+        loreVersionKey = new NamespacedKey(plugin, "charm_lore_version");
         healthKey = new NamespacedKey(plugin, "charm_max_health");
         toughnessKey = new NamespacedKey(plugin, "charm_armor_toughness");
     }
@@ -131,11 +147,12 @@ final class CharmManager implements Listener, CommandExecutor {
     }
 
     ItemStack createItem(String id) {
-        String name = Objects.requireNonNull(CHARMS.get(id), "Unknown charm: " + id);
+        CharmDefinition definition = Objects.requireNonNull(CHARMS.get(id), "Unknown charm: " + id);
         ItemStack item = new ItemStack(CHARM_MATERIAL);
         ItemMeta meta = item.getItemMeta();
-        meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
+        meta.displayName(Component.text(definition.name(), NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
         meta.getPersistentDataContainer().set(kindKey, PersistentDataType.STRING, id);
+        addLore(meta, definition);
         item.setItemMeta(meta);
         item.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
         item.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("legendary", id));
@@ -146,13 +163,34 @@ final class CharmManager implements Listener, CommandExecutor {
         String id = kind(item);
         if (id == null) return null;
         NamespacedKey model = new NamespacedKey("legendary", id);
+        ItemMeta meta = item.getItemMeta();
+        Integer loreVersion = meta.getPersistentDataContainer().get(loreVersionKey, PersistentDataType.INTEGER);
         if (item.getType() == CHARM_MATERIAL
                 && model.equals(item.getData(DataComponentTypes.ITEM_MODEL))
-                && Integer.valueOf(1).equals(item.getData(DataComponentTypes.MAX_STACK_SIZE))) return null;
+                && Integer.valueOf(1).equals(item.getData(DataComponentTypes.MAX_STACK_SIZE))
+                && loreVersion != null && loreVersion >= LORE_VERSION) return null;
         ItemStack updated = item.getType() == CHARM_MATERIAL ? item.clone() : item.withType(CHARM_MATERIAL);
         updated.setData(DataComponentTypes.ITEM_MODEL, model);
         updated.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
+        if (loreVersion == null || loreVersion < LORE_VERSION) {
+            ItemMeta updatedMeta = updated.getItemMeta();
+            addLore(updatedMeta, CHARMS.get(id));
+            updated.setItemMeta(updatedMeta);
+        }
         return updated;
+    }
+
+    private void addLore(ItemMeta meta, CharmDefinition definition) {
+        List<Component> existing = meta.lore();
+        List<Component> lore = existing == null ? new ArrayList<>() : new ArrayList<>(existing);
+        lore.add(Component.text("Charm", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false));
+        for (String ability : definition.abilities()) {
+            lore.add(Component.text(ability, NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
+        }
+        lore.add(Component.text("Right-click to equip or use /charm.", NamedTextColor.GRAY)
+                .decoration(TextDecoration.ITALIC, false));
+        meta.lore(lore);
+        meta.getPersistentDataContainer().set(loreVersionKey, PersistentDataType.INTEGER, LORE_VERSION);
     }
 
     private String kind(ItemStack item) {
@@ -213,7 +251,7 @@ final class CharmManager implements Listener, CommandExecutor {
             return true;
         }
         CharmHolder holder = new CharmHolder();
-        holder.inventory = Bukkit.createInventory(holder, 9, Component.text("Relic Charm"));
+        holder.inventory = Bukkit.createInventory(holder, 9, Component.text("Charm"));
         ItemStack pane = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
         ItemMeta meta = pane.getItemMeta();
         meta.displayName(Component.text(" "));
@@ -282,14 +320,14 @@ final class CharmManager implements Listener, CommandExecutor {
         UUID playerId = player.getUniqueId();
         equippedThisTick.add(playerId);
         Bukkit.getScheduler().runTask(plugin, () -> equippedThisTick.remove(playerId));
-        player.sendMessage(Component.text("Relic charm equipped.", NamedTextColor.GREEN));
+        player.sendMessage(Component.text("Charm equipped.", NamedTextColor.GREEN));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         if (kind(event.getItemInHand()) != null) {
             event.setCancelled(true);
-            event.getPlayer().sendMessage(Component.text("Relic charms cannot be placed.", NamedTextColor.RED));
+            event.getPlayer().sendMessage(Component.text("Charms cannot be placed.", NamedTextColor.RED));
         }
     }
 

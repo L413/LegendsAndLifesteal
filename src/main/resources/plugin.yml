@@ -13,7 +13,7 @@ commands:
     description: See who holds each Legendary.
     usage: /tracker
   charm:
-    description: Equip a relic charm.
+    description: Equip a charm.
     usage: /charm
   stash:
     description: Open your placed Stash Chest remotely.

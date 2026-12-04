@@ -10,7 +10,7 @@ Use `/tracker` to open a read-only grid of all Legendary items. Hover over an
 item to see its current holder, whether it is on the ground, or its last known
 owner when current possession cannot be confirmed. No coordinates are shown.
 
-Relic charms have their own persistent slot. Open `/charm` and click its center
+Charms have their own persistent slot. Open `/charm` and click its center
 slot to equip, swap, or remove one, or right-click a charm in your hand to
 equip it directly. Equipping removes it from your hand; an equipped charm is
 returned there when swapping. Charms cannot stack or be placed. Warden's Heart adds
@@ -62,7 +62,7 @@ console.
 | Command | Description |
 |---|---|
 | `/tracker` | Show the Legendary holder grid. |
-| `/charm` | Open the relic charm slot. |
+| `/charm` | Open the charm slot. |
 | `/stash` | Remotely open your placed Stash Chest when not combat-tagged or during a Blood Moon. |
 | `/stash recover` | Replace a lost unplaced or missing Stash Chest while preserving its contents. |
 | `/unstash` | Claim an old-format stash, if one exists. |
@@ -358,7 +358,7 @@ lists the item definitions in the selected pack. A standalone PNG replaces the
 target model's primary texture without replacing its geometry. The importer
 rebuilds the ZIP alongside the selected pack folder.
 
-The four relic charms, Stash Chest item, and Breach Key use their matching
+The four charms, Stash Chest item, and Breach Key use their matching
 `legendary:` item models. Rebuild and reload the resource pack after changing
 their PNGs or models. Existing items are updated as they are loaded or accessed.
 The placed Stash Chest is an ordinary Ender Chest block; changing its vanilla
