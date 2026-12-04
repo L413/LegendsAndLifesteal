@@ -9,6 +9,9 @@ permissions:
     description: Start and stop Legendary server events.
     default: op
 commands:
+  tracker:
+    description: See who holds each Legendary.
+    usage: /tracker
   stash:
     description: Stash your Legendary item.
     usage: /stash [claim]

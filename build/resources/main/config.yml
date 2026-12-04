@@ -7,9 +7,7 @@ legendary:
   blood-moon-spawn-version: 1
   shuriken-ride-version: 1
   heart-repair-version: 1
-  logout-behavior: beacon
-  tracker-coordinate-rounding: 250
-  tracker-show-dimension: true
+  logout-behavior: inventory
   overload-rule: armor_tool
   stash-duration-hours: 16
   stash-cooldown-hours: 10
@@ -17,7 +15,6 @@ legendary:
   stash-min-hold-minutes: 15
   stash-warmup-seconds: 5
   stash-combat-tag-seconds: 20
-  offline-beacons: {}
 
 lifesteal:
   # Counts are full hearts: 10 = normal, 20 = double normal.

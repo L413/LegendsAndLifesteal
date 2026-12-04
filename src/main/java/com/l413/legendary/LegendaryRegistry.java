@@ -39,8 +39,7 @@ public class LegendaryRegistry {
                         Component.text("Held: double XP dropped by mobs you kill.", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
                         Component.text("On hit: Regeneration for 2 seconds.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                         Component.text("15% chance to deal 2 bonus damage with an astral burst.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Sneak + right-click: Astral Ward grants Absorption for 6 seconds and Regeneration I for 5 seconds (30s cooldown).", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                        Component.text("Projects a sky beacon and reveals your location.", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+                        Component.text("Sneak + right-click: Astral Ward grants Absorption for 6 seconds and Regeneration I for 5 seconds (30s cooldown).", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
                 ),
                 recipe -> {
                     recipe.shape(

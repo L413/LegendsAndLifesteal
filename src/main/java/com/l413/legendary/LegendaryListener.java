@@ -94,7 +94,6 @@ public class LegendaryListener implements Listener {
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        plugin.removeBossBar(event.getPlayer());
         clearPlayerAbilityState(event.getPlayer());
     }
 
@@ -1243,6 +1242,7 @@ public class LegendaryListener implements Listener {
                 }
                 item.setInvulnerable(true);
                 item.setUnlimitedLifetime(true);
+                item.setGlowing(true);
                 Location location = item.getLocation();
                 plugin.trackDroppedLegendary(item);
                 if (location.getY() < world.getMinHeight() + 2.0 || isHazardousLocation(location)) {

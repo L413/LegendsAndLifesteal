@@ -412,7 +412,6 @@ public final class StashManager implements Listener, CommandExecutor, TabComplet
                 stashedAt + duration
         );
         stashes.put(player.getUniqueId(), stash);
-        plugin.clearOfflineBeacon(id);
         pauseHold(id);
         markDirty();
         saveData();
